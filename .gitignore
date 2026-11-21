@@ -1,0 +1,9 @@
+# OS & editors
+.DS_Store
+*~
+*.swp
+*.swo
+
+# Temporary & backup files
+*.tmp
+*.bak
