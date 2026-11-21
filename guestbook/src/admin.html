@@ -74,7 +74,7 @@ button:hover {
 <body>
 <main>
 <h1>guestbook admin</h1>
-<p class="muted">approve, hide, reply, delete. <a href="/">back to site</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button></p>
+<p class="muted">approve, hide, reply, delete. <a href="/">back to site</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button> / <button type="button" id="logout">[logout]</button></p>
 <p class="filters">
 <button data-f="pending" class="on">pending</button>
 <button data-f="private">private</button>
@@ -90,7 +90,22 @@ button:hover {
   var list = document.getElementById("list");
   var status = document.getElementById("status");
   var filter = "pending";
+  try {
+    var savedFilter = localStorage.getItem("gb_admin_filter");
+    if (savedFilter && ["pending", "private", "published", "all"].indexOf(savedFilter) !== -1) {
+      filter = savedFilter;
+    }
+  } catch (e) {}
   var entries = [];
+
+  var logoutBtn = document.getElementById("logout");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", function () {
+      fetch("/api/admin/logout", { method: "POST" }).then(function () {
+        window.location.href = "/";
+      });
+    });
+  }
 
   function fmt(ts) {
     var d = new Date(ts * 1000);
@@ -178,6 +193,10 @@ button:hover {
 
   function load() {
     return fetch("/api/admin/entries").then(function (r) {
+      if (r.status === 401) {
+        window.location.reload();
+        return [];
+      }
       if (!r.ok) throw new Error(r.status);
       return r.json();
     }).then(function (j) {
@@ -190,8 +209,11 @@ button:hover {
   }
 
   Array.prototype.forEach.call(document.querySelectorAll(".filters button"), function (b) {
+    if (b.getAttribute("data-f") === filter) b.className = "on";
+    else b.className = "";
     b.addEventListener("click", function () {
       filter = b.getAttribute("data-f");
+      try { localStorage.setItem("gb_admin_filter", filter); } catch (e) {}
       Array.prototype.forEach.call(document.querySelectorAll(".filters button"), function (x) {
         x.className = x === b ? "on" : "";
       });

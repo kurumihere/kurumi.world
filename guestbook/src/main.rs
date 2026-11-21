@@ -54,12 +54,21 @@ struct Entry {
     token: String,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
+struct AdminSession {
+    token: String,
+    created: u64,
+    expires: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Db {
     next_id: u64,
     entries: Vec<Entry>,
     #[serde(default)]
     views: u64,
+    #[serde(default)]
+    admin_sessions: Vec<AdminSession>,
 }
 
 struct App {
@@ -142,6 +151,7 @@ impl App {
                 next_id: 1,
                 entries: Vec::new(),
                 views: 0,
+                admin_sessions: Vec::new(),
             },
             Err(e) => panic!("cannot read {}: {e}", path.display()),
         };
@@ -161,6 +171,50 @@ impl App {
         f.write_all(&serde_json::to_vec_pretty(db)?)?;
         f.sync_all()?;
         fs::rename(&tmp, &self.path)
+    }
+
+    fn create_admin_session(&self) -> std::io::Result<String> {
+        let token = new_token()?;
+        let mut db = self.db.lock().unwrap();
+        let now_ts = now();
+        db.admin_sessions.retain(|s| s.expires > now_ts);
+        if db.admin_sessions.len() >= SESSION_MAX {
+            db.admin_sessions.remove(0);
+        }
+        db.admin_sessions.push(AdminSession {
+            token: token.clone(),
+            created: now_ts,
+            expires: now_ts + SESSION_DURATION,
+        });
+        self.save(&db)?;
+        Ok(token)
+    }
+
+    fn remove_admin_session(&self, token: &str) {
+        let mut db = self.db.lock().unwrap();
+        let initial_len = db.admin_sessions.len();
+        db.admin_sessions.retain(|s| !ct_eq(s.token.as_bytes(), token.as_bytes()));
+        if db.admin_sessions.len() != initial_len {
+            if let Err(e) = self.save(&db) {
+                eprintln!("save failed after removing session: {e}");
+            }
+        }
+    }
+
+    fn check_and_touch_session(&self, token: &str) -> Option<bool> {
+        let now_ts = now();
+        let mut db = self.db.lock().unwrap();
+        let pos = db
+            .admin_sessions
+            .iter()
+            .position(|s| s.expires > now_ts && ct_eq(s.token.as_bytes(), token.as_bytes()))?;
+        if db.admin_sessions[pos].expires - now_ts < 15 * 86400 {
+            db.admin_sessions[pos].expires = now_ts + SESSION_DURATION;
+            let _ = self.save(&db);
+            Some(true)
+        } else {
+            Some(false)
+        }
     }
 }
 
@@ -396,17 +450,65 @@ async fn admin_action(
 }
 
 const ADMIN_USER: &str = "kurumi";
+const SESSION_COOKIE: &str = "gb_admin_session";
+const SESSION_DURATION: u64 = 30 * 24 * 3600; // 30 days
+const SESSION_MAX: usize = 50;
 
 /// Constant-time byte comparison, so the password can't be guessed by timing.
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+fn get_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get(header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .find_map(|pair| {
+            let (k, v) = pair.trim().split_once('=')?;
+            if k == name { Some(v.trim()) } else { None }
+        })
+}
+
+fn is_request_secure(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.eq_ignore_ascii_case("https"))
+        .unwrap_or(false)
+        || headers
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .map(|h| h.starts_with("kurumi.world"))
+            .unwrap_or(false)
+}
+
+fn session_cookie_header(token: &str, max_age: u64, is_secure: bool) -> String {
+    let secure = if is_secure { "; Secure" } else { "" };
+    format!("{SESSION_COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}")
+}
+
 async fn require_admin(State(app): State<Shared>, req: Request, next: Next) -> Response {
     let Some(password) = app.admin_password.as_deref() else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "admin is disabled");
     };
-    let ok = req
+
+    if let Some(token) = get_cookie(req.headers(), SESSION_COOKIE).map(|s| s.to_string()) {
+        if let Some(extended) = app.check_and_touch_session(&token) {
+            let is_secure = is_request_secure(req.headers());
+            let mut res = next.run(req).await;
+            if extended {
+                let cookie = session_cookie_header(&token, SESSION_DURATION, is_secure);
+                if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+                    res.headers_mut().append(header::SET_COOKIE, hv);
+                }
+            }
+            return res;
+        }
+    }
+
+    let basic_auth_valid = req
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -416,15 +518,79 @@ async fn require_admin(State(app): State<Shared>, req: Request, next: Next) -> R
             let expected = format!("{ADMIN_USER}:{password}");
             ct_eq(&creds, expected.as_bytes())
         });
-    if ok {
-        return next.run(req).await;
+
+    if basic_auth_valid {
+        let is_secure = is_request_secure(req.headers());
+        let token = match app.create_admin_session() {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("failed to create session: {e}");
+                return err(StatusCode::INTERNAL_SERVER_ERROR, "session error");
+            }
+        };
+
+        let mut res = next.run(req).await;
+        let cookie = session_cookie_header(&token, SESSION_DURATION, is_secure);
+        if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+            res.headers_mut().append(header::SET_COOKIE, hv);
+        }
+        return res;
     }
+
     (
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, "Basic realm=\"guestbook admin\", charset=\"UTF-8\"")],
         "unauthorized",
     )
         .into_response()
+}
+
+async fn admin_logout(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    if let Some(token) = get_cookie(&headers, SESSION_COOKIE) {
+        app.remove_admin_session(token);
+    }
+    let is_secure = is_request_secure(&headers);
+    let cookie = session_cookie_header("", 0, is_secure);
+    let mut res = StatusCode::NO_CONTENT.into_response();
+    if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+        res.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    res
+}
+
+#[derive(Deserialize)]
+struct AdminLogin {
+    #[serde(default)]
+    username: Option<String>,
+    password: String,
+}
+
+async fn admin_login(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<AdminLogin>,
+) -> Response {
+    let Some(password) = app.admin_password.as_deref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "admin is disabled");
+    };
+    let user_ok = req.username.as_deref().map(|u| u == ADMIN_USER).unwrap_or(true);
+    if !user_ok || !ct_eq(req.password.as_bytes(), password.as_bytes()) {
+        return err(StatusCode::UNAUTHORIZED, "invalid credentials");
+    }
+    let is_secure = is_request_secure(&headers);
+    let token = match app.create_admin_session() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("failed to create session: {e}");
+            return err(StatusCode::INTERNAL_SERVER_ERROR, "session error");
+        }
+    };
+    let cookie = session_cookie_header(&token, SESSION_DURATION, is_secure);
+    let mut res = Json(serde_json::json!({ "ok": true })).into_response();
+    if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+        res.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    res
 }
 
 /// Serves a top-level file of the site (index.html, keys, *.css, *.js).
@@ -466,12 +632,14 @@ async fn main() {
     let admin = Router::new()
         .route("/api/admin/entries", get(list_admin))
         .route("/api/admin/entries/{id}", post(admin_action))
+        .route("/api/admin/logout", post(admin_logout))
         .route("/admin", get(admin_page))
         .route_layer(middleware::from_fn_with_state(app.clone(), require_admin));
 
     let mut router = Router::new()
         .route("/api/guestbook", get(list_public).post(create))
         .route("/api/views", post(view))
+        .route("/api/admin/login", post(admin_login))
         .merge(admin);
 
     // Local preview only: serve the site's static files from GB_STATIC.
