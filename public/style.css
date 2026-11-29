@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
   --bg: #eee;
-  --dots: #d8d8d8;
+  --bg-pattern: url(/paw-light.png);
   --page: #fff;
   --border: #ddd;
   --border-soft: #eee;
@@ -13,13 +13,12 @@
   --disabled: #ccc;
   --focus: #999;
   --checkbox: #444;
-  --accent: #89b4fa;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
     --bg: #000;
-    --dots: #1c1c1c;
+    --bg-pattern: url(/paw.png);
     --page: #000;
     --border: #2a2a2a;
     --border-soft: #1c1c1c;
@@ -39,7 +38,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #000;
-  --dots: #1c1c1c;
+  --bg-pattern: url(/paw.png);
   --page: #000;
   --border: #2a2a2a;
   --border-soft: #1c1c1c;
@@ -57,8 +56,9 @@
 }
 body {
   background-color: var(--bg);
-  background-image: radial-gradient(var(--dots) 1px, transparent 1px);
-  background-size: 8px 8px;
+  background-image: var(--bg-pattern);
+  image-rendering: pixelated;
+  animation: bg-scroll 8s linear infinite;
   color: var(--text);
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 15px;
@@ -96,6 +96,10 @@ p {
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
+}
+abbr[title] {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 footer {
   margin-top: auto;
@@ -135,12 +139,10 @@ dd {
   height: 1em;
   vertical-align: -0.15em;
 }
-.swatch {
-  display: inline-block;
-  width: 0.8em;
-  height: 0.8em;
-  background: var(--accent);
-  vertical-align: -1px;
+.flag {
+  width: 1.25em;
+  height: 0.9em;
+  vertical-align: -0.12em;
 }
 .note {
   color: var(--muted);
@@ -204,6 +206,21 @@ dd {
 }
 .pages.tools li + li {
   margin-top: 12px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.buttons a {
+  flex-shrink: 0;
+}
+.buttons img {
+  display: block;
+  image-rendering: pixelated;
 }
 .views {
   margin: 28px 0 0;
@@ -325,6 +342,19 @@ dd {
 .hp {
   position: absolute;
   left: -9999px;
+}
+@keyframes bg-scroll {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 72px 72px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body {
+    animation: none;
+  }
 }
 @media (max-width: 480px) {
   main {
