@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>sh</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+<script src="/vendor/marked.min.js" defer></script>
+<script src="/vendor/purify.min.js" defer></script>
+<script src="/vendor/highlight.min.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+<div>
+<nav class="nav" aria-label="site navigation">
+<a href="https://kurumi.world">home</a> / <a href="https://kurumi.world/tools.html">tools</a> / <b>sh</b>
+</nav>
+
+<div class="sh-auth-bar">
+<span id="sh-user-label" class="sh-meta"></span>
+<span id="sh-auth-btns">
+<button type="button" id="sh-show-login" class="gb-btn">[login]</button>
+<button type="button" id="sh-show-reg" class="gb-btn">[register]</button>
+</span>
+<button type="button" id="sh-logout-btn" class="gb-btn" hidden>[logout]</button>
+</div>
+
+<form id="sh-auth-form" class="sh-auth-form" hidden autocomplete="off">
+<input type="text" id="sh-auth-user" class="sh-opt-input" placeholder="username" maxlength="32" aria-label="username" required>
+<input type="password" id="sh-auth-pass" class="sh-opt-input" placeholder="password" aria-label="password" required>
+<button type="submit" id="sh-auth-submit" class="gb-btn on">[ok]</button>
+<button type="button" id="sh-auth-cancel" class="gb-btn">[x]</button>
+<span id="sh-auth-status" class="sh-status" role="status"></span>
+</form>
+
+<div class="sh-tabs" role="tablist" aria-label="upload mode">
+<button type="button" class="gb-btn on" data-tab="file" role="tab" aria-selected="true">[file]</button>
+<button type="button" class="gb-btn" data-tab="paste" role="tab" aria-selected="false">[paste]</button>
+</div>
+
+<form id="sh-form" class="sh-form" autocomplete="off">
+<div class="sh-panel" data-panel="file">
+<label id="sh-drop" class="sh-drop" tabindex="0">
+<input type="file" id="sh-file" hidden>
+<span id="sh-drop-label">drop file here, click to browse, or ctrl+v</span>
+</label>
+</div>
+
+<div class="sh-panel" data-panel="paste" hidden>
+<div class="gb-box">
+<input type="text" id="sh-title" class="sh-title" maxlength="120" placeholder="title (optional)" aria-label="paste title">
+<div class="sh-editor-bar">
+<button type="button" id="sh-md-toggle" class="gb-btn" aria-pressed="false">[markdown: off]</button>
+<button type="button" id="sh-preview-toggle" class="gb-btn">[preview]</button>
+<label class="gb-btn sh-media-btn">[+ img/video]<input type="file" id="sh-media" accept="image/*,video/*" multiple hidden></label>
+</div>
+<div id="sh-media-queue" class="sh-media-queue" hidden>
+<span id="sh-media-info" class="sh-media-info"></span>
+<span class="sh-media-controls">
+<label>expire:
+<select id="sh-media-expire">
+<option value="600" selected>10min</option>
+<option value="3600">1hour</option>
+<option value="86400">1day</option>
+<option value="604800">7day</option>
+<option value="2592000">30day</option>
+</select>
+</label>
+<button type="button" id="sh-media-insert" class="gb-btn on">[insert]</button>
+<button type="button" id="sh-media-cancel" class="gb-btn">[cancel]</button>
+</span>
+</div>
+<textarea id="sh-text" placeholder="type anything..." aria-label="paste content"></textarea>
+<div id="sh-preview" class="sh-md sh-preview" hidden></div>
+</div>
+</div>
+
+<div class="sh-opts">
+<label>expire:
+<select id="sh-expire">
+<option value="never" id="sh-expire-never" hidden disabled>never</option>
+<option value="600" selected>10min</option>
+<option value="3600">1hour</option>
+<option value="86400">1day</option>
+<option value="604800">7day</option>
+<option value="2592000">30day</option>
+</select>
+</label>
+<label>password: <input type="password" id="sh-password" class="sh-opt-input" placeholder="optional" aria-label="file password"></label>
+<label><input type="checkbox" id="sh-oneshot">burn after reading</label>
+</div>
+
+<div class="sh-actions">
+<button type="submit" id="sh-submit" class="gb-btn">[upload]</button>
+<button type="button" id="sh-clear" class="gb-btn" hidden>[clear]</button>
+<span id="sh-status" class="sh-status" role="status"></span>
+</div>
+</form>
+
+<div id="sh-result" class="sh-result" hidden>
+<a id="sh-result-link" href="#" target="_blank" rel="noopener"></a>
+<button type="button" id="sh-copy" class="gb-btn">[copy]</button>
+</div>
+
+<div id="sh-files-wrap" hidden>
+<div class="sh-list-head">
+<h2>your uploads: <span id="sh-meta" class="sh-meta"></span></h2>
+<button type="button" id="sh-refresh" class="gb-btn">[refresh]</button>
+</div>
+<ul id="sh-files" class="pages sh-files"></ul>
+</div>
+</div>
+
+<footer>
+<hr>
+sh.kurumi.world / <a href="https://kurumi.world">kurumi.world</a> / <a href="https://github.com/kurumihere/kurumi.world">source code</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
+</footer>
+</main>
+</body>
+</html>

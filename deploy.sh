@@ -6,6 +6,7 @@ ROOT=/var/www/kurumi.world
 URL=https://kurumi.world
 TARGET=x86_64-unknown-linux-musl
 BIN=guestbook/target/$TARGET/release/guestbook
+SH_BIN=sh/target/$TARGET/release/sh-server
 
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -19,6 +20,17 @@ push() {
 
 site() {
   ssh "$HOST" "runuser -u www-data -- git -C $ROOT pull -q --ff-only && runuser -u www-data -- git -C $ROOT log --oneline -1"
+}
+
+sh_site() {
+  scp -rq sh/public/* server:~/sh/public/
+  (cd sh && cargo build -q --release --target "$TARGET")
+  local here there
+  here=$(sha256sum "$SH_BIN" | cut -d' ' -f1)
+  there=$(ssh server 'sha256sum ~/sh/sh-server 2>/dev/null | cut -d" " -f1' || true)
+  [[ $here == "$there" ]] && return 0
+  scp -q "$SH_BIN" server:~/sh/sh-server.new
+  ssh server 'install -m 755 ~/sh/sh-server.new ~/sh/sh-server && rm ~/sh/sh-server.new && systemctl --user restart sh && sleep 1 && systemctl --user is-active --quiet sh' || die "sh-server failed to start"
 }
 
 guestbook() {
@@ -43,11 +55,12 @@ status() {
 }
 
 case ${1:-all} in
-  all)       push; site; guestbook; status ;;
+  all)       push; site; sh_site; guestbook; status ;;
   site)      push; site; status ;;
+  sh)        sh_site ;;
   guestbook) guestbook; status ;;
   status)    status ;;
   logs)      shift; ssh -t "$HOST" journalctl -u guestbook -n 50 --no-pager "$@" ;;
   local)     echo "http://127.0.0.1:8737"; GB_STATIC="$PWD/public" GB_DB="${GB_DB:-/tmp/kurumi-guestbook.json}" cargo run -q --manifest-path guestbook/Cargo.toml ;;
-  *)         echo "usage: $0 [all|site|guestbook|status|logs|local]" >&2; exit 1 ;;
+  *)         echo "usage: $0 [all|site|sh|guestbook|status|logs|local]" >&2; exit 1 ;;
 esac
