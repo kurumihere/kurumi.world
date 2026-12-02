@@ -19,6 +19,7 @@
   var dropLabel = document.getElementById("sh-drop-label");
   var dropUrl = null;
   var fileInput = document.getElementById("sh-file");
+  var titleBox = document.getElementById("sh-title-box");
   var titleInput = document.getElementById("sh-title");
   var mdToggle = document.getElementById("sh-md-toggle");
   var previewToggle = document.getElementById("sh-preview-toggle");
@@ -92,6 +93,10 @@
     textInput.style.height = Math.min(textInput.scrollHeight + 2, maxH) + "px";
   }
 
+  function updateTitleVisibility() {
+    titleBox.hidden = mode === "file" && !selectedFile;
+  }
+
   function setMode(next) {
     mode = next;
     tabs.forEach(function (t) {
@@ -103,6 +108,7 @@
       p.hidden = p.getAttribute("data-panel") !== mode;
     });
     updatePasteSize();
+    updateTitleVisibility();
     var allowNever = mode === "paste";
     expireNever.hidden = !allowNever;
     expireNever.disabled = !allowNever;
@@ -155,6 +161,7 @@
       fileInput.value = "";
       clearBtn.hidden = true;
     }
+    updateTitleVisibility();
   }
 
   fileInput.addEventListener("change", function () {
@@ -173,6 +180,7 @@
     submitBtn.textContent = "[upload]";
     clearBtn.hidden = true;
     updatePasteSize();
+    updateTitleVisibility();
   }
 
   clearBtn.addEventListener("click", function () {
@@ -220,6 +228,7 @@
     textInput.selectionStart = textInput.selectionEnd = start + text.length;
     textInput.focus();
     updatePasteSize();
+    updateTitleVisibility();
   }
 
   textInput.addEventListener("input", updatePasteSize);
@@ -336,7 +345,7 @@
           if (!r.ok) throw new Error("upload error " + r.status);
           return r.json();
         }).then(function (res) {
-          var url = location.origin + "/" + res.id;
+          var url = fullUrl(res);
           if (/^video\//i.test(res.mime || f.type || "")) {
             insertAtCursor('<video src="' + url + '" controls></video>');
           } else {
@@ -489,6 +498,27 @@
     copyText(resultLink.href, copyBtn);
   });
 
+  function filePath(f) {
+    var base = "/" + encodeURIComponent(f.id);
+    if (f.orig_name && f.orig_name !== f.id && !/^paste\.[a-z0-9]+$/i.test(f.orig_name)) {
+      return base + "/" + encodeURIComponent(f.orig_name);
+    }
+    return base;
+  }
+
+  function fullUrl(f) {
+    return location.origin + filePath(f);
+  }
+
+  function shortName(name, max) {
+    max = max || 24;
+    if (!name || name.length <= max) return name;
+    var dot = name.lastIndexOf(".");
+    var ext = dot > 0 && name.length - dot <= 8 ? name.slice(dot) : "";
+    var keep = Math.max(4, max - ext.length - 3);
+    return name.slice(0, keep) + "..." + ext;
+  }
+
   function renderFiles(files) {
     filesList.textContent = "";
     filesWrap.hidden = files.length === 0;
@@ -503,13 +533,15 @@
 
     files.forEach(function (f) {
       var li = document.createElement("li");
-      var url = location.origin + "/" + encodeURIComponent(f.id);
+      var url = fullUrl(f);
 
       var a = document.createElement("a");
-      a.href = "/" + encodeURIComponent(f.id);
+      a.href = filePath(f);
       a.target = "_blank";
       a.rel = "noopener";
-      a.textContent = f.orig_name && !/^paste\.[a-z0-9]+$/i.test(f.orig_name) ? f.orig_name : f.id;
+      var fullName = f.orig_name && !/^paste\.[a-z0-9]+$/i.test(f.orig_name) ? f.orig_name : f.id;
+      a.textContent = shortName(fullName, 24);
+      if (fullName !== a.textContent) a.title = fullName;
       li.appendChild(a);
 
       var parts = [formatBytes(f.size || 0)];
@@ -555,6 +587,7 @@
               setMarkdown(f.mime === "text/markdown");
               textInput.value = txt;
               updatePasteSize();
+    updateTitleVisibility();
               submitBtn.textContent = "[save]";
               clearBtn.hidden = false;
               statusEl.textContent = "editing " + f.id;
@@ -705,7 +738,7 @@
         return r.json();
       }).then(function (res) {
         submitBtn.disabled = false;
-        var url = location.origin + "/" + res.id;
+        var url = fullUrl(res);
         statusEl.textContent = "saved";
         resultLink.href = url;
         resultLink.textContent = url;
@@ -797,6 +830,14 @@
         return;
       }
       fd.append("file", selectedFile);
+      var fileTitle = titleInput.value.trim();
+      if (fileTitle) {
+        var fExtMatch = (selectedFile.name || "").match(/(\.[a-zA-Z0-9]{1,12})$/);
+        if (fExtMatch && !/\.[a-zA-Z0-9]{1,12}$/.test(fileTitle)) {
+          fileTitle += fExtMatch[1];
+        }
+        fd.append("title", fileTitle);
+      }
     } else {
       if (!textInput.value) {
         statusEl.textContent = "paste something first";
@@ -851,7 +892,7 @@
       submitBtn.disabled = false;
       if (xhr.status >= 200 && xhr.status < 300) {
         var res = JSON.parse(xhr.responseText);
-        var url = location.origin + "/" + res.id;
+        var url = fullUrl(res);
         statusEl.textContent = "done";
         resultLink.href = url;
         resultLink.textContent = url;

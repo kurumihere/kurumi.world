@@ -180,11 +180,13 @@ h2 {
   font: inherit;
   outline: none;
 }
+.sh-title-box {
+  margin-bottom: 8px;
+}
 .sh-title {
   display: block;
   width: 100%;
   padding: 6px 10px;
-  border-bottom: 1px dashed var(--border);
   color: var(--strong);
 }
 .sh-editor-bar {

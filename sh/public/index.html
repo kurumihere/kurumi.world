@@ -42,6 +42,9 @@
 </div>
 
 <form id="sh-form" class="sh-form" autocomplete="off">
+<div id="sh-title-box" class="gb-box sh-title-box" hidden>
+<input type="text" id="sh-title" class="sh-title" maxlength="120" placeholder="title (optional)" aria-label="title">
+</div>
 <div class="sh-panel" data-panel="file">
 <label id="sh-drop" class="sh-drop" tabindex="0">
 <input type="file" id="sh-file" hidden>
@@ -51,7 +54,6 @@
 
 <div class="sh-panel" data-panel="paste" hidden>
 <div class="gb-box">
-<input type="text" id="sh-title" class="sh-title" maxlength="120" placeholder="title (optional)" aria-label="paste title">
 <div class="sh-editor-bar">
 <button type="button" id="sh-md-toggle" class="gb-btn" aria-pressed="false">[markdown: off]</button>
 <button type="button" id="sh-preview-toggle" class="gb-btn">[preview]</button>

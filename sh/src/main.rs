@@ -829,6 +829,24 @@ async fn unlock_file(
     Path(id): Path<String>,
     Form(form): Form<UnlockForm>,
 ) -> Response {
+    unlock_file_inner(state, headers, id, form).await
+}
+
+async fn unlock_file_named(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((id, _name)): Path<(String, String)>,
+    Form(form): Form<UnlockForm>,
+) -> Response {
+    unlock_file_inner(state, headers, id, form).await
+}
+
+async fn unlock_file_inner(
+    state: Arc<AppState>,
+    headers: HeaderMap,
+    id: String,
+    form: UnlockForm,
+) -> Response {
     if !is_valid_id(&id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
@@ -1069,6 +1087,24 @@ async fn get_file(
     Query(q): Query<RawQuery>,
     Path(id): Path<String>,
 ) -> Response {
+    get_file_inner(state, headers, q, id).await
+}
+
+async fn get_file_named(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<RawQuery>,
+    Path((id, _name)): Path<(String, String)>,
+) -> Response {
+    get_file_inner(state, headers, q, id).await
+}
+
+async fn get_file_inner(
+    state: Arc<AppState>,
+    headers: HeaderMap,
+    q: RawQuery,
+    id: String,
+) -> Response {
     if !is_valid_id(&id) {
         return (StatusCode::NOT_FOUND, "not found\n").into_response();
     }
@@ -1169,21 +1205,23 @@ async fn get_file(
     if let Ok(ct) = HeaderValue::from_str(&ct_str) {
         resp.headers_mut().insert(header::CONTENT_TYPE, ct);
     }
+    if let Ok(cl) = HeaderValue::from_str(&entry.size.to_string()) {
+        resp.headers_mut().insert(header::CONTENT_LENGTH, cl);
+    }
     let is_inline = is_text_mime(&entry.mime)
         || entry.mime.starts_with("image/")
         || entry.mime.starts_with("video/")
         || entry.mime.starts_with("audio/")
         || entry.mime == "application/pdf";
-    if !is_inline {
-        let safe_name: String = entry
-            .orig_name
-            .chars()
-            .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
-            .collect();
-        let cd = format!(r#"attachment; filename="{safe_name}""#);
-        if let Ok(hv) = HeaderValue::from_str(&cd) {
-            resp.headers_mut().insert(header::CONTENT_DISPOSITION, hv);
-        }
+    let safe_name: String = entry
+        .orig_name
+        .chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
+        .collect();
+    let cd_type = if is_inline { "inline" } else { "attachment" };
+    let cd = format!(r#"{cd_type}; filename="{safe_name}""#);
+    if let Ok(hv) = HeaderValue::from_str(&cd) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, hv);
     }
     resp.headers_mut().insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -1266,6 +1304,7 @@ async fn main() {
             delete(delete_file).patch(update_file_password).put(update_file_content),
         )
         .route("/{id}", get(get_file).post(unlock_file))
+        .route("/{id}/{name}", get(get_file_named).post(unlock_file_named))
         .layer(DefaultBodyLimit::disable())
         .with_state(state);
 
