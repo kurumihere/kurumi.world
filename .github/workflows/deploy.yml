@@ -1,0 +1,111 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-kurumi-world
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, bomj-srv]
+    timeout-minutes: 20
+    env:
+      PATH: /home/kurumi/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
+      TARGET: x86_64-unknown-linux-musl
+      CARGO_TARGET_DIR: /home/kurumi/.cache/cargo-target/kurumi-world
+      XDG_RUNTIME_DIR: /run/user/1000
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update static site on VPS
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+
+          ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" \
+            "runuser -u www-data -- git -C /var/www/kurumi.world pull -q --ff-only && runuser -u www-data -- git -C /var/www/kurumi.world log --oneline -1"
+
+      - name: Build and deploy sh-server locally on compile server
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/sh/public"
+          cp -r sh/public/* "$HOME/sh/public/"
+          (cd sh && cargo build --release --target "$TARGET")
+          bin="$CARGO_TARGET_DIR/$TARGET/release/sh-server"
+          here=$(sha256sum "$bin" | cut -d' ' -f1)
+          there=$(sha256sum "$HOME/sh/sh-server" 2>/dev/null | cut -d' ' -f1 || true)
+          if [ "$here" != "$there" ]; then
+            install -m 755 "$bin" "$HOME/sh/sh-server.new"
+            mv "$HOME/sh/sh-server.new" "$HOME/sh/sh-server"
+            systemctl --user restart sh
+            sleep 1
+            systemctl --user is-active --quiet sh
+          else
+            echo "sh-server binary unchanged, skipping restart"
+          fi
+
+      - name: Build and deploy guestbook to VPS
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          (cd guestbook && cargo build --release --target "$TARGET")
+          bin="$CARGO_TARGET_DIR/$TARGET/release/guestbook"
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+
+          here=$(sha256sum "$bin" | cut -d' ' -f1)
+          there=$(ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" 'sha256sum /usr/local/bin/guestbook 2>/dev/null | cut -d" " -f1' || true)
+          if [ "$here" != "$there" ]; then
+            scp -q -i ~/.ssh/deploy_key "$bin" "root@$VPS_HOST:/tmp/guestbook.new"
+            ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" \
+              'install -m 755 /tmp/guestbook.new /usr/local/bin/guestbook && rm /tmp/guestbook.new && systemctl restart guestbook && sleep 1 && systemctl is-active --quiet guestbook'
+          else
+            echo "guestbook binary unchanged, skipping restart"
+          fi
+
+      - name: Verify live endpoints
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          ok=1
+          for path in / /keys /tools.html /api/guestbook; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://kurumi.world$path")
+            printf '%-16s %s\n' "$path" "$code"
+            [ "$code" = "200" ] || ok=0
+          done
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          printf '%-16s %s\n' "guestbook" "$(ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" systemctl is-active guestbook || true)"
+          [ "$ok" = 1 ]
