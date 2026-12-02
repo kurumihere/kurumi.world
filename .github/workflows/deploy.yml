@@ -1,4 +1,4 @@
-name: Deploy
+name: deploy
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, bomj-srv]
+    runs-on: self-hosted
     timeout-minutes: 20
     env:
       PATH: /home/kurumi/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
