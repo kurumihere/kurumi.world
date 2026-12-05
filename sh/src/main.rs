@@ -122,7 +122,7 @@ fn check_rate_limit(state: &AppState, key: &str, max_hits: usize, window_ms: u64
     true
 }
 
-fn has_free_disk(path: &PathBuf, extra_needed: u64) -> bool {
+fn has_free_disk(path: &std::path::Path, extra_needed: u64) -> bool {
     let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
         return true;
     };
@@ -201,19 +201,19 @@ fn get_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 
 fn save_db(path: &PathBuf, entries: &[Entry]) {
     let tmp = path.with_extension("json.tmp");
-    if let Ok(data) = serde_json::to_vec(entries) {
-        if std::fs::write(&tmp, data).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
+    if let Ok(data) = serde_json::to_vec(entries)
+        && std::fs::write(&tmp, data).is_ok()
+    {
+        let _ = std::fs::rename(&tmp, path);
     }
 }
 
 fn save_users(path: &PathBuf, users: &[User]) {
     let tmp = path.with_extension("json.tmp");
-    if let Ok(data) = serde_json::to_vec(users) {
-        if std::fs::write(&tmp, data).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
+    if let Ok(data) = serde_json::to_vec(users)
+        && std::fs::write(&tmp, data).is_ok()
+    {
+        let _ = std::fs::rename(&tmp, path);
     }
 }
 
@@ -235,12 +235,12 @@ fn prune_expired(state: &AppState) {
     let mut db = state.db.lock().unwrap();
     let mut changed = false;
     db.retain(|e| {
-        if let Some(exp) = e.expires_at {
-            if now >= exp {
-                let _ = std::fs::remove_file(state.upload_dir.join(&e.id));
-                changed = true;
-                return false;
-            }
+        if let Some(exp) = e.expires_at
+            && now >= exp
+        {
+            let _ = std::fs::remove_file(state.upload_dir.join(&e.id));
+            changed = true;
+            return false;
         }
         true
     });
@@ -253,10 +253,11 @@ fn extract_sid(headers: &HeaderMap) -> Option<String> {
     let raw = headers.get(header::COOKIE)?.to_str().ok()?;
     for part in raw.split(';') {
         let part = part.trim();
-        if let Some(val) = part.strip_prefix(COOKIE_NAME).and_then(|s| s.strip_prefix('=')) {
-            if val.len() == 32 && val.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Some(val.to_string());
-            }
+        if let Some(val) = part.strip_prefix(COOKIE_NAME).and_then(|s| s.strip_prefix('='))
+            && val.len() == 32
+            && val.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some(val.to_string());
         }
     }
     None
@@ -469,10 +470,10 @@ async fn handle_upload(
                 }
             }
             Some("password") => {
-                if let Ok(text) = field.text().await {
-                    if !text.is_empty() {
-                        password_hash = Some(hash_password(&text));
-                    }
+                if let Ok(text) = field.text().await
+                    && !text.is_empty()
+                {
+                    password_hash = Some(hash_password(&text));
                 }
             }
             Some("file") if temp_path.is_none() => {
@@ -1163,22 +1164,25 @@ async fn get_file_inner(
     let path = state.upload_dir.join(&entry.id);
     let wants_raw = q.raw.as_deref() == Some("1");
 
-    if !wants_raw && accepts_html && is_text_mime(&entry.mime) && entry.size <= 2 * 1024 * 1024 {
-        if let Ok(bytes) = tokio::fs::read(&path).await {
-            if entry.oneshot {
-                let _ = tokio::fs::remove_file(&path).await;
-            }
-            if let Ok(text) = String::from_utf8(bytes) {
-                let html = if entry.mime == "text/markdown" {
-                    render_markdown_view(&entry, &text)
-                } else {
-                    render_code_view(&entry, &text)
-                };
-                let mut resp = Html(html).into_response();
-                resp.headers_mut()
-                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-                return resp;
-            }
+    if !wants_raw
+        && accepts_html
+        && is_text_mime(&entry.mime)
+        && entry.size <= 2 * 1024 * 1024
+        && let Ok(bytes) = tokio::fs::read(&path).await
+    {
+        if entry.oneshot {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+        if let Ok(text) = String::from_utf8(bytes) {
+            let html = if entry.mime == "text/markdown" {
+                render_markdown_view(&entry, &text)
+            } else {
+                render_code_view(&entry, &text)
+            };
+            let mut resp = Html(html).into_response();
+            resp.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            return resp;
         }
     }
 
@@ -1274,10 +1278,10 @@ async fn main() {
     if let Ok(entries) = std::fs::read_dir(&upload_dir) {
         let db = state.db.lock().unwrap();
         for item in entries.flatten() {
-            if let Some(name) = item.file_name().to_str() {
-                if !db.iter().any(|e| e.id == name) {
-                    let _ = std::fs::remove_file(item.path());
-                }
+            if let Some(name) = item.file_name().to_str()
+                && !db.iter().any(|e| e.id == name)
+            {
+                let _ = std::fs::remove_file(item.path());
             }
         }
     }
