@@ -618,8 +618,14 @@ async fn handle_upload(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
         p.guard.0 = None;
-        let final_name = if title.is_none() && orig_name.starts_with("paste.") {
-            id.clone()
+        let final_name = if title.is_none()
+            && let Some(ext) = orig_name.strip_prefix("paste.")
+        {
+            if ext.is_empty() {
+                id.clone()
+            } else {
+                format!("{id}.{ext}")
+            }
         } else {
             orig_name
         };
