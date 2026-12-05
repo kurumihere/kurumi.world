@@ -1,4 +1,4 @@
-name: deploy
+name: Deploy
 
 on:
   workflow_dispatch:
@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   deploy:
+    name: Deploy
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'kurumihere'
     runs-on: self-hosted
     timeout-minutes: 20
@@ -22,12 +23,12 @@ jobs:
       CARGO_TARGET_DIR: /home/kurumi/.cache/cargo-target/kurumi-world
       XDG_RUNTIME_DIR: /run/user/1000
     steps:
-      - name: checkout
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: prune target if oversized
+      - name: Prune target if oversized
         run: |
           if [ -d "$CARGO_TARGET_DIR" ]; then
             size_mb=$(du -sm "$CARGO_TARGET_DIR" | cut -f1)

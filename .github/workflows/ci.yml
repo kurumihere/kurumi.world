@@ -1,4 +1,4 @@
-name: ci
+name: Continuous Integration
 
 on:
   push:
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   test:
-    name: test
+    name: Test
     runs-on: self-hosted
     timeout-minutes: 20
     env:
@@ -21,12 +21,12 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_TARGET_DIR: /home/kurumi/.cache/cargo-target/kurumi-world
     steps:
-      - name: checkout
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: prune target if oversized
+      - name: Prune target if oversized
         run: |
           if [ -d "$CARGO_TARGET_DIR" ]; then
             size_mb=$(du -sm "$CARGO_TARGET_DIR" | cut -f1)
@@ -37,14 +37,14 @@ jobs:
             fi
           fi
 
-      - name: clippy sh
+      - name: Clippy sh-server
         run: cargo clippy --manifest-path sh/Cargo.toml --locked --all-targets -- -D warnings
 
-      - name: test sh
+      - name: Test sh-server
         run: cargo test --manifest-path sh/Cargo.toml --locked --all-targets
 
-      - name: clippy guestbook
+      - name: Clippy guestbook
         run: cargo clippy --manifest-path guestbook/Cargo.toml --locked --all-targets -- -D warnings
 
-      - name: test guestbook
+      - name: Test guestbook
         run: cargo test --manifest-path guestbook/Cargo.toml --locked --all-targets
