@@ -152,17 +152,43 @@ h2 {
   color: var(--strong);
   outline: none;
 }
+.sh-drop-wrap {
+  position: relative;
+}
+.sh-drop-clear {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 1;
+  font-size: 0.85em;
+}
 .sh-drop.has-file {
   border-style: solid;
   color: var(--strong);
   flex-direction: column;
   gap: 8px;
+  padding-top: 28px;
 }
 .sh-drop-preview {
   max-width: 100%;
   max-height: 240px;
   border: 1px solid var(--border);
   display: block;
+}
+.sh-drop-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 0.9em;
+}
+.sh-drop-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.sh-drop-list .sh-meta {
+  margin-left: auto;
 }
 .gb-box {
   border: 1px solid var(--border);
@@ -182,6 +208,9 @@ h2 {
 }
 .sh-title-box {
   margin-bottom: 8px;
+}
+.sh-bundle-title-box {
+  margin-top: 8px;
 }
 .sh-title {
   display: block;

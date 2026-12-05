@@ -46,10 +46,14 @@
 <input type="text" id="sh-title" class="sh-title" maxlength="120" placeholder="title (optional)" aria-label="title">
 </div>
 <div class="sh-panel" data-panel="file">
+<div class="sh-drop-wrap">
 <label id="sh-drop" class="sh-drop" tabindex="0">
-<input type="file" id="sh-file" hidden>
-<span id="sh-drop-label">drop file here, click to browse, or ctrl+v</span>
+<input type="file" id="sh-file" multiple hidden>
+<span id="sh-drop-label">drop files here, click to browse, or ctrl+v</span>
 </label>
+<button type="button" id="sh-drop-clear" class="gb-btn sh-drop-clear" hidden>[clear]</button>
+</div>
+<ul id="sh-drop-list" class="sh-drop-list" hidden></ul>
 </div>
 
 <div class="sh-panel" data-panel="paste" hidden>
@@ -57,6 +61,7 @@
 <div class="sh-editor-bar">
 <button type="button" id="sh-md-toggle" class="gb-btn" aria-pressed="false">[markdown: off]</button>
 <button type="button" id="sh-preview-toggle" class="gb-btn">[preview]</button>
+<button type="button" id="sh-add-text" class="gb-btn">[+ text]</button>
 <label class="gb-btn sh-media-btn">[+ img/video]<input type="file" id="sh-media" accept="image/*,video/*" multiple hidden></label>
 </div>
 <div id="sh-media-queue" class="sh-media-queue" hidden>
@@ -78,6 +83,10 @@
 <textarea id="sh-text" placeholder="type anything..." aria-label="paste content"></textarea>
 <div id="sh-preview" class="sh-md sh-preview" hidden></div>
 </div>
+<div id="sh-bundle-title-box" class="gb-box sh-bundle-title-box" hidden>
+<input type="text" id="sh-bundle-title" class="sh-title" maxlength="120" placeholder="group title (optional)" aria-label="group title">
+</div>
+<ul id="sh-text-queue" class="sh-drop-list" hidden></ul>
 </div>
 
 <div class="sh-opts">

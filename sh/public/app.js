@@ -17,12 +17,18 @@
   var panels = document.querySelectorAll("[data-panel]");
   var drop = document.getElementById("sh-drop");
   var dropLabel = document.getElementById("sh-drop-label");
+  var dropList = document.getElementById("sh-drop-list");
+  var dropClearBtn = document.getElementById("sh-drop-clear");
   var dropUrl = null;
   var fileInput = document.getElementById("sh-file");
   var titleBox = document.getElementById("sh-title-box");
   var titleInput = document.getElementById("sh-title");
+  var bundleTitleBox = document.getElementById("sh-bundle-title-box");
+  var bundleTitleInput = document.getElementById("sh-bundle-title");
   var mdToggle = document.getElementById("sh-md-toggle");
   var previewToggle = document.getElementById("sh-preview-toggle");
+  var addTextBtn = document.getElementById("sh-add-text");
+  var textQueueEl = document.getElementById("sh-text-queue");
   var mediaInput = document.getElementById("sh-media");
   var mediaQueue = document.getElementById("sh-media-queue");
   var mediaInfo = document.getElementById("sh-media-info");
@@ -47,7 +53,8 @@
   var refreshBtn = document.getElementById("sh-refresh");
 
   var mode = "file";
-  var selectedFile = null;
+  var selectedFiles = [];
+  var queuedTexts = [];
   var editingId = null;
   var pendingMedia = [];
   var isMarkdown = false;
@@ -94,7 +101,7 @@
   }
 
   function updateTitleVisibility() {
-    titleBox.hidden = mode === "file" && !selectedFile;
+    titleBox.hidden = mode === "file" && selectedFiles.length === 0;
   }
 
   function setMode(next) {
@@ -116,7 +123,8 @@
       expireInput.value = "600";
     }
     submitBtn.textContent = editingId ? "[save]" : "[upload]";
-    clearBtn.hidden = editingId ? false : (mode !== "file" || !selectedFile);
+    clearBtn.hidden = !editingId;
+    addTextBtn.hidden = !!editingId;
     statusEl.textContent = "";
   }
 
@@ -126,26 +134,35 @@
     });
   });
 
-  function setFile(f) {
-    selectedFile = f || null;
+  function renderDropFiles() {
     if (dropUrl) {
       URL.revokeObjectURL(dropUrl);
       dropUrl = null;
     }
     var oldPrev = drop.querySelector(".sh-drop-preview");
     if (oldPrev) oldPrev.remove();
+    dropList.textContent = "";
 
-    if (selectedFile) {
+    if (selectedFiles.length === 0) {
+      drop.classList.remove("has-file");
+      dropLabel.textContent = "drop files here, click to browse, or ctrl+v";
+      dropList.hidden = true;
+      dropClearBtn.hidden = true;
+      fileInput.value = "";
+    } else if (selectedFiles.length === 1) {
+      var f = selectedFiles[0];
       drop.classList.add("has-file");
-      if (/^image\//i.test(selectedFile.type)) {
-        dropUrl = URL.createObjectURL(selectedFile);
+      dropList.hidden = true;
+      dropClearBtn.hidden = false;
+      if (/^image\//i.test(f.type)) {
+        dropUrl = URL.createObjectURL(f);
         var img = document.createElement("img");
         img.className = "sh-drop-preview";
         img.src = dropUrl;
-        img.alt = selectedFile.name;
+        img.alt = f.name;
         drop.insertBefore(img, dropLabel);
-      } else if (/^video\//i.test(selectedFile.type)) {
-        dropUrl = URL.createObjectURL(selectedFile);
+      } else if (/^video\//i.test(f.type)) {
+        dropUrl = URL.createObjectURL(f);
         var vid = document.createElement("video");
         vid.className = "sh-drop-preview";
         vid.src = dropUrl;
@@ -153,25 +170,62 @@
         vid.muted = true;
         drop.insertBefore(vid, dropLabel);
       }
-      dropLabel.textContent = selectedFile.name + " (" + formatBytes(selectedFile.size) + ")";
-      clearBtn.hidden = false;
+      dropLabel.textContent = f.name + " (" + formatBytes(f.size) + ")";
     } else {
-      drop.classList.remove("has-file");
-      dropLabel.textContent = "drop file here, click to browse, or ctrl+v";
-      fileInput.value = "";
-      clearBtn.hidden = true;
+      drop.classList.add("has-file");
+      dropClearBtn.hidden = false;
+      var total = 0;
+      selectedFiles.forEach(function (item) { total += item.size || 0; });
+      dropLabel.textContent = selectedFiles.length + " files (" + formatBytes(total) + ")";
+      dropList.hidden = false;
+      selectedFiles.forEach(function (item, idx) {
+        var li = document.createElement("li");
+        var nameSpan = document.createElement("span");
+        nameSpan.textContent = shortName(item.name, 40);
+        if (item.name !== nameSpan.textContent) nameSpan.title = item.name;
+        li.appendChild(nameSpan);
+
+        var sz = document.createElement("span");
+        sz.className = "sh-meta";
+        sz.textContent = formatBytes(item.size || 0);
+        li.appendChild(sz);
+
+        var rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "gb-btn";
+        rm.textContent = "[x]";
+        rm.title = "remove";
+        rm.addEventListener("click", function () {
+          selectedFiles.splice(idx, 1);
+          renderDropFiles();
+        });
+        li.appendChild(rm);
+        dropList.appendChild(li);
+      });
     }
     updateTitleVisibility();
   }
 
+  function setFiles(list) {
+    if (!list || list.length === 0) {
+      selectedFiles = [];
+    } else {
+      selectedFiles = Array.prototype.slice.call(list);
+    }
+    renderDropFiles();
+  }
+
   fileInput.addEventListener("change", function () {
-    if (fileInput.files && fileInput.files[0]) setFile(fileInput.files[0]);
+    if (fileInput.files && fileInput.files.length > 0) setFiles(fileInput.files);
   });
 
   function resetForm() {
     editingId = null;
-    setFile(null);
+    setFiles(null);
+    queuedTexts = [];
+    renderTextQueue();
     titleInput.value = "";
+    bundleTitleInput.value = "";
     textInput.value = "";
     if (passwordInput) passwordInput.value = "";
     oneshotInput.checked = false;
@@ -179,15 +233,21 @@
     clearMediaQueue();
     submitBtn.textContent = "[upload]";
     clearBtn.hidden = true;
+    addTextBtn.hidden = false;
     updatePasteSize();
     updateTitleVisibility();
   }
+
+  dropClearBtn.addEventListener("click", function () {
+    setFiles(null);
+    statusEl.textContent = "";
+  });
 
   clearBtn.addEventListener("click", function () {
     if (editingId) {
       resetForm();
     } else {
-      setFile(null);
+      setFiles(null);
     }
     statusEl.textContent = "";
   });
@@ -205,9 +265,9 @@
     });
   });
   drop.addEventListener("drop", function (e) {
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       setMode("file");
-      setFile(e.dataTransfer.files[0]);
+      setFiles(e.dataTransfer.files);
     }
   });
   drop.addEventListener("keydown", function (e) {
@@ -230,6 +290,84 @@
     updatePasteSize();
     updateTitleVisibility();
   }
+
+  var PASTE_EXT_MAP = {
+    rust: "rs", python: "py", javascript: "js", typescript: "ts",
+    markdown: "md", bash: "sh", shell: "sh", yaml: "yml",
+    csharp: "cs", fsharp: "fs", ruby: "rb", perl: "pl",
+    kotlin: "kt", objectivec: "m", plaintext: "txt"
+  };
+
+  function buildPasteItem(content, rawTitle, md) {
+    var title = (rawTitle || "").trim();
+    var hasExt = /\.[a-zA-Z0-9]{1,12}$/.test(title);
+    var detectedExt = md ? "md" : "txt";
+    if (!hasExt) {
+      if (!md && window.hljs && content.trim()) {
+        var hl = window.hljs.highlightAuto(content);
+        if (hl && hl.language && hl.relevance > 2) {
+          detectedExt = PASTE_EXT_MAP[hl.language] || hl.language;
+        }
+      }
+      if (title) title = title + "." + detectedExt;
+    }
+    var mime = md ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8";
+    var blob = new Blob([content], { type: mime });
+    return {
+      blob: blob,
+      title: title,
+      ext: detectedExt,
+      fname: title || ("paste." + detectedExt)
+    };
+  }
+
+  function renderTextQueue() {
+    textQueueEl.textContent = "";
+    textQueueEl.hidden = queuedTexts.length === 0;
+    bundleTitleBox.hidden = queuedTexts.length === 0;
+    queuedTexts.forEach(function (item, idx) {
+      var li = document.createElement("li");
+      var label = item.title || ("paste-" + (idx + 1) + "." + item.ext);
+      var nameSpan = document.createElement("span");
+      nameSpan.textContent = shortName(label, 40);
+      if (label !== nameSpan.textContent) nameSpan.title = label;
+      li.appendChild(nameSpan);
+
+      var sz = document.createElement("span");
+      sz.className = "sh-meta";
+      sz.textContent = formatBytes(item.blob.size);
+      li.appendChild(sz);
+
+      var rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "gb-btn";
+      rm.textContent = "[x]";
+      rm.title = "remove";
+      rm.addEventListener("click", function () {
+        queuedTexts.splice(idx, 1);
+        renderTextQueue();
+      });
+      li.appendChild(rm);
+      textQueueEl.appendChild(li);
+    });
+  }
+
+  addTextBtn.addEventListener("click", function () {
+    if (!textInput.value) {
+      statusEl.textContent = "paste something first";
+      textInput.focus();
+      return;
+    }
+    statusEl.textContent = "";
+    queuedTexts.push(buildPasteItem(textInput.value, titleInput.value, isMarkdown));
+    textInput.value = "";
+    titleInput.value = "";
+    if (isPreview) setPreview(false);
+    setMarkdown(false);
+    updatePasteSize();
+    renderTextQueue();
+    textInput.focus();
+  });
 
   textInput.addEventListener("input", updatePasteSize);
   window.addEventListener("resize", updatePasteSize);
@@ -466,7 +604,7 @@
         queueMedia(files);
       } else {
         setMode("file");
-        setFile(files[0]);
+        setFiles(files);
       }
       return;
     }
@@ -500,6 +638,7 @@
 
   function filePath(f) {
     var base = "/" + encodeURIComponent(f.id);
+    if (f.files && f.files.length > 0) return base;
     if (f.orig_name && f.orig_name !== f.id && !/^paste\.[a-z0-9]+$/i.test(f.orig_name)) {
       return base + "/" + encodeURIComponent(f.orig_name);
     }
@@ -825,48 +964,45 @@
     var fd = new FormData();
 
     if (mode === "file") {
-      if (!selectedFile) {
+      if (selectedFiles.length === 0) {
         statusEl.textContent = "select a file first";
         return;
       }
-      fd.append("file", selectedFile);
+      selectedFiles.forEach(function (f) {
+        fd.append("file", f);
+      });
       var fileTitle = titleInput.value.trim();
       if (fileTitle) {
-        var fExtMatch = (selectedFile.name || "").match(/(\.[a-zA-Z0-9]{1,12})$/);
-        if (fExtMatch && !/\.[a-zA-Z0-9]{1,12}$/.test(fileTitle)) {
-          fileTitle += fExtMatch[1];
+        if (selectedFiles.length === 1) {
+          var fExtMatch = (selectedFiles[0].name || "").match(/(\.[a-zA-Z0-9]{1,12})$/);
+          if (fExtMatch && !/\.[a-zA-Z0-9]{1,12}$/.test(fileTitle)) {
+            fileTitle += fExtMatch[1];
+          }
         }
         fd.append("title", fileTitle);
       }
     } else {
-      if (!textInput.value) {
+      var pasteItems = queuedTexts.slice();
+      if (textInput.value) {
+        pasteItems.push(buildPasteItem(textInput.value, titleInput.value, isMarkdown));
+      }
+      if (pasteItems.length === 0) {
         statusEl.textContent = "paste something first";
         return;
       }
-      var userTitle = titleInput.value.trim();
-      var title = userTitle;
-      var hasExt = /\.[a-zA-Z0-9]{1,12}$/.test(title);
-      var extMap = {
-        rust: "rs", python: "py", javascript: "js", typescript: "ts",
-        markdown: "md", bash: "sh", shell: "sh", yaml: "yml",
-        csharp: "cs", fsharp: "fs", ruby: "rb", perl: "pl",
-        kotlin: "kt", objectivec: "m", plaintext: "txt"
-      };
-      var detectedExt = isMarkdown ? "md" : "txt";
-      if (!hasExt) {
-        if (!isMarkdown && window.hljs && textInput.value.trim()) {
-          var hl = window.hljs.highlightAuto(textInput.value);
-          if (hl && hl.language && hl.relevance > 2) {
-            detectedExt = extMap[hl.language] || hl.language;
-          }
-        }
-        if (title) title = title + "." + detectedExt;
+      if (pasteItems.length === 1) {
+        var single = pasteItems[0];
+        fd.append("file", single.blob, single.fname);
+        var singleTitle = single.title || bundleTitleInput.value.trim();
+        if (singleTitle) fd.append("title", singleTitle);
+      } else {
+        pasteItems.forEach(function (item, idx) {
+          var itemName = item.title || ("paste-" + (idx + 1) + "." + item.ext);
+          fd.append("file", item.blob, itemName);
+        });
+        var bundleTitle = bundleTitleInput.value.trim();
+        if (bundleTitle) fd.append("title", bundleTitle);
       }
-      var mime = isMarkdown ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8";
-      var fname = title || ("paste." + detectedExt);
-      var blob = new Blob([textInput.value], { type: mime });
-      fd.append("file", blob, fname);
-      if (title) fd.append("title", title);
     }
 
     if (expireInput.value) fd.append("expire", expireInput.value);

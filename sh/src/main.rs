@@ -27,6 +27,14 @@ const COOKIE_NAME: &str = "sh_sid";
 const ALPHA: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 #[derive(Clone, Serialize, Deserialize)]
+struct BundleItem {
+    id: String,
+    orig_name: String,
+    size: u64,
+    mime: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct Entry {
     id: String,
     orig_name: String,
@@ -39,6 +47,8 @@ struct Entry {
     sid: String,
     #[serde(default)]
     password_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<BundleItem>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -59,6 +69,8 @@ struct PublicEntry {
     protected: bool,
     expires_at: Option<u64>,
     created_at: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    files: Vec<BundleItem>,
 }
 
 impl From<&Entry> for PublicEntry {
@@ -72,6 +84,7 @@ impl From<&Entry> for PublicEntry {
             protected: e.password_hash.is_some(),
             expires_at: e.expires_at,
             created_at: e.created_at,
+            files: e.files.clone(),
         }
     }
 }
@@ -239,6 +252,9 @@ fn prune_expired(state: &AppState) {
             && now >= exp
         {
             let _ = std::fs::remove_file(state.upload_dir.join(&e.id));
+            for f in &e.files {
+                let _ = std::fs::remove_file(state.upload_dir.join(&f.id));
+            }
             changed = true;
             return false;
         }
@@ -417,6 +433,42 @@ async fn list_files(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
     resp
 }
 
+struct PendingFile {
+    guard: TempGuard,
+    orig_name: String,
+    size: u64,
+    fallback_mime: String,
+}
+
+fn sanitize_and_detect_mime(raw_name: &str, fallback_mime: &str) -> (String, String) {
+    let mut orig_name: String = raw_name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    if orig_name.is_empty() {
+        orig_name = String::from("file");
+    }
+    let ext = std::path::Path::new(&orig_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric()) && s.len() <= 12)
+        .unwrap_or_default();
+    let mime = if !ext.is_empty() {
+        mime_guess::from_ext(&ext)
+            .first()
+            .map(|m| m.essence_str().to_string())
+            .unwrap_or_else(|| fallback_mime.to_string())
+    } else {
+        mime_guess::from_path(&orig_name)
+            .first()
+            .map(|m| m.essence_str().to_string())
+            .unwrap_or_else(|| fallback_mime.to_string())
+    };
+    (orig_name, mime)
+}
+
 async fn handle_upload(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -437,11 +489,9 @@ async fn handle_upload(
     let mut expire_never = false;
     let mut oneshot = false;
     let mut password_hash: Option<String> = None;
-    let mut temp_path: Option<PathBuf> = None;
-    let mut orig_name = String::from("file");
     let mut title: Option<String> = None;
-    let mut size: u64 = 0;
-    let mut fallback_mime = String::from("application/octet-stream");
+    let mut pending: Vec<PendingFile> = Vec::new();
+    let mut total_size: u64 = 0;
 
     while let Ok(Some(mut field)) = multipart.next_field().await {
         match field.name() {
@@ -476,7 +526,8 @@ async fn handle_upload(
                     password_hash = Some(hash_password(&text));
                 }
             }
-            Some("file") if temp_path.is_none() => {
+            Some("file") => {
+                let mut orig_name = String::from("file");
                 if let Some(fname) = field.file_name() {
                     let clean = std::path::Path::new(fname)
                         .file_name()
@@ -486,19 +537,22 @@ async fn handle_upload(
                         orig_name = clean.to_string();
                     }
                 }
-                if let Some(ct) = field.content_type() {
-                    fallback_mime = ct.to_string();
-                }
+                let fallback_mime = field
+                    .content_type()
+                    .map(|ct| ct.to_string())
+                    .unwrap_or_else(|| String::from("application/octet-stream"));
 
                 let tmp = state.upload_dir.join(format!(".tmp-{}", gen_id(12)));
-                let mut guard = TempGuard(Some(tmp.clone()));
+                let guard = TempGuard(Some(tmp.clone()));
                 let mut file = match tokio::fs::File::create(&tmp).await {
                     Ok(f) => f,
                     Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
                 };
+                let mut size: u64 = 0;
                 let mut last_disk_check = 0u64;
                 while let Ok(Some(chunk)) = field.chunk().await {
                     size += chunk.len() as u64;
+                    total_size += chunk.len() as u64;
                     if size - last_disk_check >= 8 * 1024 * 1024 {
                         last_disk_check = size;
                         if !has_free_disk(&state.upload_dir, 0) {
@@ -512,79 +566,58 @@ async fn handle_upload(
                     }
                 }
                 let _ = file.flush().await;
-                guard.0 = None;
-                temp_path = Some(tmp);
+                pending.push(PendingFile {
+                    guard,
+                    orig_name,
+                    size,
+                    fallback_mime,
+                });
             }
             _ => {}
         }
     }
 
-    let Some(tmp) = temp_path else {
+    if pending.is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
-    };
-
-    let mut guard = TempGuard(Some(tmp.clone()));
-    let mut orig_name = orig_name
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(120)
-        .collect::<String>();
-    if orig_name.is_empty() {
-        orig_name = String::from("file");
-    }
-    if let Some(ref t) = title {
-        let clean_t: String = t.chars().filter(|c| !c.is_control()).take(120).collect();
-        if !clean_t.is_empty() {
-            orig_name = clean_t;
-        }
-    }
-
-    let ext = std::path::Path::new(&orig_name)
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric()) && s.len() <= 12)
-        .unwrap_or_default();
-
-    let mime = if !ext.is_empty() {
-        mime_guess::from_ext(&ext)
-            .first()
-            .map(|m| m.essence_str().to_string())
-            .unwrap_or_else(|| fallback_mime.clone())
-    } else {
-        mime_guess::from_path(&orig_name)
-            .first()
-            .map(|m| m.essence_str().to_string())
-            .unwrap_or(fallback_mime)
-    };
-
-    if !is_text_mime(&mime) && size > MAX_FILE_SIZE {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
 
     let now = now_ms();
-    let expires_at = if expire_never && is_text_mime(&mime) {
-        None
-    } else {
-        let effective_expire = if expire_sec == 0 {
-            DEFAULT_EXPIRE_SEC
+    let entry = if pending.len() == 1 {
+        let mut p = pending.pop().unwrap();
+        let raw_name = if let Some(ref t) = title {
+            let clean_t: String = t.chars().filter(|c| !c.is_control()).take(120).collect();
+            if clean_t.is_empty() { p.orig_name } else { clean_t }
         } else {
-            expire_sec.min(MAX_EXPIRE_SEC)
+            p.orig_name
         };
-        Some(now + effective_expire * 1000)
-    };
+        let (orig_name, mime) = sanitize_and_detect_mime(&raw_name, &p.fallback_mime);
+        if !is_text_mime(&mime) && p.size > MAX_FILE_SIZE {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        }
+        let expires_at = if expire_never && is_text_mime(&mime) {
+            None
+        } else {
+            let effective_expire = if expire_sec == 0 {
+                DEFAULT_EXPIRE_SEC
+            } else {
+                expire_sec.min(MAX_EXPIRE_SEC)
+            };
+            Some(now + effective_expire * 1000)
+        };
 
-    let entry = {
         let mut db = state.db.lock().unwrap();
         let mut id = gen_id(6);
         while db.iter().any(|e| e.id == id) {
             id = gen_id(6);
         }
         let dest = state.upload_dir.join(&id);
-        if std::fs::rename(&tmp, &dest).is_err() {
+        let Some(tmp) = p.guard.0.as_ref() else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        if std::fs::rename(tmp, &dest).is_err() {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
-        guard.0 = None;
+        p.guard.0 = None;
         let final_name = if title.is_none() && orig_name.starts_with("paste.") {
             id.clone()
         } else {
@@ -593,13 +626,111 @@ async fn handle_upload(
         let entry = Entry {
             id,
             orig_name: final_name,
-            size,
+            size: p.size,
             mime,
             oneshot,
             expires_at,
             created_at: now,
             sid,
             password_hash,
+            files: Vec::new(),
+        };
+        db.insert(0, entry.clone());
+        save_db(&state.db_path, &db);
+        entry
+    } else {
+        if total_size > MAX_FILE_SIZE {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        }
+        let mut prepared = Vec::with_capacity(pending.len());
+        let mut used_names: Vec<String> = Vec::with_capacity(pending.len());
+        for p in &pending {
+            let (base_name, mime) = sanitize_and_detect_mime(&p.orig_name, &p.fallback_mime);
+            if !is_text_mime(&mime) && p.size > MAX_FILE_SIZE {
+                return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+            }
+            let orig_name = if !used_names.contains(&base_name) {
+                base_name
+            } else {
+                let path = std::path::Path::new(&base_name);
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(&base_name);
+                let ext = path.extension().and_then(|s| s.to_str());
+                let mut n = 2usize;
+                loop {
+                    let cand = match ext {
+                        Some(e) => format!("{stem}-{n}.{e}"),
+                        None => format!("{stem}-{n}"),
+                    };
+                    if !used_names.contains(&cand) {
+                        break cand;
+                    }
+                    n += 1;
+                }
+            };
+            used_names.push(orig_name.clone());
+            prepared.push((orig_name, mime, p.size));
+        }
+
+        let all_text = prepared.iter().all(|(_, mime, _)| is_text_mime(mime));
+        let expires_at = if expire_never && all_text {
+            None
+        } else {
+            let effective_expire = if expire_sec == 0 {
+                DEFAULT_EXPIRE_SEC
+            } else {
+                expire_sec.min(MAX_EXPIRE_SEC)
+            };
+            Some(now + effective_expire * 1000)
+        };
+
+        let mut db = state.db.lock().unwrap();
+        let mut id = gen_id(6);
+        while db.iter().any(|e| e.id == id) {
+            id = gen_id(6);
+        }
+        let mut items = Vec::with_capacity(pending.len());
+        for (idx, p) in pending.iter_mut().enumerate() {
+            let mut item_id = gen_id(8);
+            while db.iter().any(|e| e.id == item_id || e.files.iter().any(|f| f.id == item_id))
+                || items.iter().any(|f: &BundleItem| f.id == item_id)
+            {
+                item_id = gen_id(8);
+            }
+            let dest = state.upload_dir.join(&item_id);
+            let Some(tmp) = p.guard.0.as_ref() else {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            };
+            if std::fs::rename(tmp, &dest).is_err() {
+                for created in &items {
+                    let _ = std::fs::remove_file(state.upload_dir.join(&created.id));
+                }
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            p.guard.0 = None;
+            let (ref orig_name, ref mime, size) = prepared[idx];
+            items.push(BundleItem {
+                id: item_id,
+                orig_name: orig_name.clone(),
+                size,
+                mime: mime.clone(),
+            });
+        }
+        let bundle_name = title
+            .as_deref()
+            .map(|t| t.chars().filter(|c| !c.is_control()).take(120).collect::<String>())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| id.clone());
+        let entry = Entry {
+            id,
+            orig_name: bundle_name,
+            size: total_size,
+            mime: String::from("application/x-bundle"),
+            oneshot,
+            expires_at,
+            created_at: now,
+            sid,
+            password_hash,
+            files: items,
         };
         db.insert(0, entry.clone());
         save_db(&state.db_path, &db);
@@ -767,6 +898,9 @@ async fn delete_file(
         entry
     };
     let _ = tokio::fs::remove_file(state.upload_dir.join(&removed.id)).await;
+    for f in &removed.files {
+        let _ = tokio::fs::remove_file(state.upload_dir.join(&f.id)).await;
+    }
     StatusCode::OK
 }
 
@@ -913,18 +1047,42 @@ fn html_escape(s: &str) -> String {
     out
 }
 
-fn render_markdown_view(entry: &Entry, text: &str) -> String {
-    let display_name = if entry.orig_name.starts_with("paste.") {
-        &entry.id
+fn format_bytes(n: u64) -> String {
+    if n < 1024 {
+        format!("{n} B")
+    } else if n < 1048576 {
+        format!("{:.1} KB", n as f64 / 1024.0)
+    } else if n < 1073741824 {
+        format!("{:.1} MB", n as f64 / 1048576.0)
     } else {
-        &entry.orig_name
+        format!("{:.2} GB", n as f64 / 1073741824.0)
+    }
+}
+
+fn url_encode_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn render_markdown_view(id: &str, orig_name: &str, oneshot: bool, raw_path: &str, text: &str) -> String {
+    let display_name = if orig_name.starts_with("paste.") {
+        id
+    } else {
+        orig_name
     };
     let title = html_escape(display_name);
     let escaped = html_escape(text);
-    let raw_link = if entry.oneshot {
+    let raw_link = if oneshot {
         String::new()
     } else {
-        format!(r#"<a href="/{}?raw=1">[raw]</a>"#, entry.id)
+        format!(r#"<a href="{raw_path}?raw=1">[raw]</a>"#)
     };
     format!(
         r#"<!DOCTYPE html>
@@ -993,24 +1151,24 @@ document.addEventListener('DOMContentLoaded', function () {{
     )
 }
 
-fn render_code_view(entry: &Entry, text: &str) -> String {
-    let display_name = if entry.orig_name.starts_with("paste.") {
-        &entry.id
+fn render_code_view(id: &str, orig_name: &str, oneshot: bool, raw_path: &str, text: &str) -> String {
+    let display_name = if orig_name.starts_with("paste.") {
+        id
     } else {
-        &entry.orig_name
+        orig_name
     };
     let title = html_escape(display_name);
     let escaped = html_escape(text);
-    let lang = std::path::Path::new(&entry.orig_name)
+    let lang = std::path::Path::new(orig_name)
         .extension()
         .and_then(|s| s.to_str())
         .map(|s| s.to_ascii_lowercase())
         .filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric()) && s.len() <= 12)
         .unwrap_or_default();
-    let raw_link = if entry.oneshot {
+    let raw_link = if oneshot {
         String::new()
     } else {
-        format!(r#"<a href="/{}?raw=1">[raw]</a>"#, entry.id)
+        format!(r#"<a href="{raw_path}?raw=1">[raw]</a>"#)
     };
     let lang_json = serde_json::to_string(&lang).unwrap_or_else(|_| "\"\"".into());
     let mut lines_html = String::new();
@@ -1082,22 +1240,81 @@ document.addEventListener('DOMContentLoaded', function () {{
     )
 }
 
+fn render_bundle_view(entry: &Entry) -> String {
+    let title = html_escape(&entry.orig_name);
+    let mut list_html = String::new();
+    for item in &entry.files {
+        let encoded_name = url_encode_component(&item.orig_name);
+        let href = format!("/{}/{}", entry.id, encoded_name);
+        let name = html_escape(&item.orig_name);
+        let size = format_bytes(item.size);
+        let raw_html = if !entry.oneshot && is_text_mime(&item.mime) && item.size <= 2 * 1024 * 1024 {
+            format!(r#" <a href="{href}?raw=1">[raw]</a>"#)
+        } else {
+            String::new()
+        };
+        list_html.push_str(&format!(
+            r#"<li><a href="{href}">{name}</a> <span class="sh-meta">({size})</span>{raw_html}</li>"#
+        ));
+    }
+    let meta = if entry.oneshot {
+        format!(
+            "{} files, {} (burn after reading)",
+            entry.files.len(),
+            format_bytes(entry.size)
+        )
+    } else {
+        format!("{} files, {}", entry.files.len(), format_bytes(entry.size))
+    };
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>{title}</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<div>
+<nav class="nav" aria-label="site navigation">
+<a href="/">sh</a> / <a href="https://kurumi.world">home</a>
+</nav>
+<div class="sh-view-head">
+<span class="sh-view-title">{title}</span>
+<span class="sh-meta">{meta}</span>
+</div>
+<ul class="pages sh-files">{list_html}</ul>
+</div>
+<footer>
+<hr>
+sh.kurumi.world / <a href="https://kurumi.world">kurumi.world</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
+</footer>
+</main>
+</body>
+</html>"#
+    )
+}
+
 async fn get_file(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Query(q): Query<RawQuery>,
     Path(id): Path<String>,
 ) -> Response {
-    get_file_inner(state, headers, q, id).await
+    get_file_inner(state, headers, q, id, None).await
 }
 
 async fn get_file_named(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Query(q): Query<RawQuery>,
-    Path((id, _name)): Path<(String, String)>,
+    Path((id, name)): Path<(String, String)>,
 ) -> Response {
-    get_file_inner(state, headers, q, id).await
+    get_file_inner(state, headers, q, id, Some(name)).await
 }
 
 async fn get_file_inner(
@@ -1105,6 +1322,7 @@ async fn get_file_inner(
     headers: HeaderMap,
     q: RawQuery,
     id: String,
+    sub: Option<String>,
 ) -> Response {
     if !is_valid_id(&id) {
         return (StatusCode::NOT_FOUND, "not found\n").into_response();
@@ -1147,6 +1365,76 @@ async fn get_file_inner(
         }
     }
 
+    if !peek.files.is_empty() {
+        let Some(sub_id) = sub else {
+            if accepts_html {
+                let mut resp = Html(render_bundle_view(&peek)).into_response();
+                resp.headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+                return resp;
+            }
+            let proto = headers
+                .get("x-forwarded-proto")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("https");
+            let host = headers
+                .get(header::HOST)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("sh.kurumi.world");
+            let mut out = String::new();
+            for item in &peek.files {
+                out.push_str(&format!(
+                    "{proto}://{host}/{}/{}\n",
+                    peek.id,
+                    url_encode_component(&item.orig_name)
+                ));
+            }
+            return out.into_response();
+        };
+
+        let (item, oneshot) = {
+            let mut db = state.db.lock().unwrap();
+            let Some(idx) = db.iter().position(|e| e.id == id) else {
+                return (StatusCode::NOT_FOUND, "not found\n").into_response();
+            };
+            let Some(fidx) = db[idx]
+                .files
+                .iter()
+                .position(|f| f.orig_name == sub_id || f.id == sub_id)
+            else {
+                return (StatusCode::NOT_FOUND, "not found\n").into_response();
+            };
+            let oneshot = db[idx].oneshot;
+            let item = if oneshot {
+                let f = db[idx].files.remove(fidx);
+                db[idx].size = db[idx].files.iter().map(|x| x.size).sum();
+                if db[idx].files.is_empty() {
+                    db.remove(idx);
+                }
+                save_db(&state.db_path, &db);
+                f
+            } else {
+                db[idx].files[fidx].clone()
+            };
+            (item, oneshot)
+        };
+
+        let path = state.upload_dir.join(&item.id);
+        let raw_path = format!("/{}/{}", peek.id, url_encode_component(&item.orig_name));
+        return serve_file_response(
+            &path,
+            &peek.id,
+            &item.orig_name,
+            item.size,
+            &item.mime,
+            oneshot,
+            &raw_path,
+            accepts_html,
+            q.raw.as_deref() == Some("1"),
+        )
+        .await;
+    }
+
     let entry = {
         let mut db = state.db.lock().unwrap();
         let Some(idx) = db.iter().position(|e| e.id == id) else {
@@ -1162,22 +1450,47 @@ async fn get_file_inner(
     };
 
     let path = state.upload_dir.join(&entry.id);
-    let wants_raw = q.raw.as_deref() == Some("1");
+    let raw_path = format!("/{}", entry.id);
+    serve_file_response(
+        &path,
+        &entry.id,
+        &entry.orig_name,
+        entry.size,
+        &entry.mime,
+        entry.oneshot,
+        &raw_path,
+        accepts_html,
+        q.raw.as_deref() == Some("1"),
+    )
+    .await
+}
 
+#[allow(clippy::too_many_arguments)]
+async fn serve_file_response(
+    path: &PathBuf,
+    id: &str,
+    orig_name: &str,
+    size: u64,
+    mime: &str,
+    oneshot: bool,
+    raw_path: &str,
+    accepts_html: bool,
+    wants_raw: bool,
+) -> Response {
     if !wants_raw
         && accepts_html
-        && is_text_mime(&entry.mime)
-        && entry.size <= 2 * 1024 * 1024
-        && let Ok(bytes) = tokio::fs::read(&path).await
+        && is_text_mime(mime)
+        && size <= 2 * 1024 * 1024
+        && let Ok(bytes) = tokio::fs::read(path).await
     {
-        if entry.oneshot {
-            let _ = tokio::fs::remove_file(&path).await;
+        if oneshot {
+            let _ = tokio::fs::remove_file(path).await;
         }
         if let Ok(text) = String::from_utf8(bytes) {
-            let html = if entry.mime == "text/markdown" {
-                render_markdown_view(&entry, &text)
+            let html = if mime == "text/markdown" {
+                render_markdown_view(id, orig_name, oneshot, raw_path, &text)
             } else {
-                render_code_view(&entry, &text)
+                render_code_view(id, orig_name, oneshot, raw_path, &text)
             };
             let mut resp = Html(html).into_response();
             resp.headers_mut()
@@ -1186,39 +1499,38 @@ async fn get_file_inner(
         }
     }
 
-    let file = match tokio::fs::File::open(&path).await {
+    let file = match tokio::fs::File::open(path).await {
         Ok(f) => f,
         Err(_) => return (StatusCode::NOT_FOUND, "not found\n").into_response(),
     };
 
-    if entry.oneshot {
-        let _ = tokio::fs::remove_file(&path).await;
+    if oneshot {
+        let _ = tokio::fs::remove_file(path).await;
     }
 
     let stream = ReaderStream::new(file);
     let mut resp = Response::new(Body::from_stream(stream));
-    let ct_str = if (entry.mime.starts_with("text/")
-        || entry.mime == "application/json"
-        || entry.mime == "application/javascript")
-        && !entry.mime.to_ascii_lowercase().contains("charset=")
+    let ct_str = if (mime.starts_with("text/")
+        || mime == "application/json"
+        || mime == "application/javascript")
+        && !mime.to_ascii_lowercase().contains("charset=")
     {
-        format!("{}; charset=utf-8", entry.mime)
+        format!("{mime}; charset=utf-8")
     } else {
-        entry.mime.clone()
+        mime.to_string()
     };
     if let Ok(ct) = HeaderValue::from_str(&ct_str) {
         resp.headers_mut().insert(header::CONTENT_TYPE, ct);
     }
-    if let Ok(cl) = HeaderValue::from_str(&entry.size.to_string()) {
+    if let Ok(cl) = HeaderValue::from_str(&size.to_string()) {
         resp.headers_mut().insert(header::CONTENT_LENGTH, cl);
     }
-    let is_inline = is_text_mime(&entry.mime)
-        || entry.mime.starts_with("image/")
-        || entry.mime.starts_with("video/")
-        || entry.mime.starts_with("audio/")
-        || entry.mime == "application/pdf";
-    let safe_name: String = entry
-        .orig_name
+    let is_inline = is_text_mime(mime)
+        || mime.starts_with("image/")
+        || mime.starts_with("video/")
+        || mime.starts_with("audio/")
+        || mime == "application/pdf";
+    let safe_name: String = orig_name
         .chars()
         .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
         .collect();
@@ -1231,14 +1543,14 @@ async fn get_file_inner(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    let lower = entry.mime.to_ascii_lowercase();
+    let lower = mime.to_ascii_lowercase();
     if lower.contains("html") || lower.contains("svg") || lower.contains("xml") || lower.contains("javascript") {
         resp.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static("sandbox; script-src 'none'; object-src 'none'"),
         );
     }
-    let cc = if entry.oneshot {
+    let cc = if oneshot {
         "no-store"
     } else {
         "no-cache"
@@ -1279,7 +1591,9 @@ async fn main() {
         let db = state.db.lock().unwrap();
         for item in entries.flatten() {
             if let Some(name) = item.file_name().to_str()
-                && !db.iter().any(|e| e.id == name)
+                && !db
+                    .iter()
+                    .any(|e| e.id == name || e.files.iter().any(|f| f.id == name))
             {
                 let _ = std::fs::remove_file(item.path());
             }
