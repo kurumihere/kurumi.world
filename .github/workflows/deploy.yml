@@ -20,10 +20,25 @@ jobs:
     env:
       PATH: /home/kurumi/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
       TARGET: x86_64-unknown-linux-musl
+      CARGO_INCREMENTAL: "0"
       CARGO_TARGET_DIR: /home/kurumi/.cache/cargo-target/kurumi-world
       XDG_RUNTIME_DIR: /run/user/1000
     steps:
-      - uses: actions/checkout@v4
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: prune target if oversized
+        run: |
+          if [ -d "$CARGO_TARGET_DIR" ]; then
+            size_mb=$(du -sm "$CARGO_TARGET_DIR" | cut -f1)
+            echo "target size: ${size_mb} MB"
+            if [ "$size_mb" -gt 4096 ]; then
+              echo "target exceeds 4096 MB, cleaning"
+              rm -rf "$CARGO_TARGET_DIR"
+            fi
+          fi
 
       - name: Update static site on VPS
         env:
@@ -32,14 +47,15 @@ jobs:
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          ssh_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ssh.XXXXXX")
+          chmod 700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/deploy_key"
+          chmod 600 "$ssh_dir/deploy_key"
 
-          ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" \
+          ssh -F /dev/null -o BatchMode=yes -o ConnectTimeout=15 \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/deploy_key" "root@$VPS_HOST" \
             "runuser -u www-data -- git -C /var/www/kurumi.world pull -q --ff-only && runuser -u www-data -- git -C /var/www/kurumi.world log --oneline -1"
 
       - name: Build and deploy sh-server locally on compile server
@@ -47,7 +63,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$HOME/sh/public"
           cp -r sh/public/* "$HOME/sh/public/"
-          (cd sh && cargo build --release --target "$TARGET")
+          cargo build --manifest-path sh/Cargo.toml --locked --release --target "$TARGET"
           bin="$CARGO_TARGET_DIR/$TARGET/release/sh-server"
           here=$(sha256sum "$bin" | cut -d' ' -f1)
           there=$(sha256sum "$HOME/sh/sh-server" 2>/dev/null | cut -d' ' -f1 || true)
@@ -68,21 +84,22 @@ jobs:
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          (cd guestbook && cargo build --release --target "$TARGET")
+          cargo build --manifest-path guestbook/Cargo.toml --locked --release --target "$TARGET"
           bin="$CARGO_TARGET_DIR/$TARGET/release/guestbook"
 
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          ssh_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ssh.XXXXXX")
+          chmod 700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/deploy_key"
+          chmod 600 "$ssh_dir/deploy_key"
 
+          ssh_opts=(-F /dev/null -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/deploy_key")
           here=$(sha256sum "$bin" | cut -d' ' -f1)
-          there=$(ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" 'sha256sum /usr/local/bin/guestbook 2>/dev/null | cut -d" " -f1' || true)
+          there=$(ssh "${ssh_opts[@]}" "root@$VPS_HOST" 'sha256sum /usr/local/bin/guestbook 2>/dev/null | cut -d" " -f1' || true)
           if [ "$here" != "$there" ]; then
-            scp -q -i ~/.ssh/deploy_key "$bin" "root@$VPS_HOST:/tmp/guestbook.new"
-            ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" \
+            scp -q "${ssh_opts[@]}" "$bin" "root@$VPS_HOST:/tmp/guestbook.new"
+            ssh "${ssh_opts[@]}" "root@$VPS_HOST" \
               'install -m 755 /tmp/guestbook.new /usr/local/bin/guestbook && rm /tmp/guestbook.new && systemctl restart guestbook && sleep 1 && systemctl is-active --quiet guestbook'
           else
             echo "guestbook binary unchanged, skipping restart"
@@ -101,11 +118,11 @@ jobs:
             printf '%-16s %s\n' "$path" "$code"
             [ "$code" = "200" ] || ok=0
           done
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          trap 'rm -f ~/.ssh/deploy_key' EXIT
-          printf '%-16s %s\n' "guestbook" "$(ssh -i ~/.ssh/deploy_key "root@$VPS_HOST" systemctl is-active guestbook || true)"
+          ssh_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ssh.XXXXXX")
+          chmod 700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/deploy_key"
+          chmod 600 "$ssh_dir/deploy_key"
+          printf '%-16s %s\n' "guestbook" "$(ssh -F /dev/null -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/deploy_key" "root@$VPS_HOST" systemctl is-active guestbook || true)"
           [ "$ok" = 1 ]
