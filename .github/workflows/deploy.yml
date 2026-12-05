@@ -1,9 +1,6 @@
 name: deploy
 
 on:
-  push:
-    branches:
-      - master
   workflow_dispatch:
 
 permissions:
@@ -15,6 +12,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'kurumihere'
     runs-on: self-hosted
     timeout-minutes: 20
     env:
