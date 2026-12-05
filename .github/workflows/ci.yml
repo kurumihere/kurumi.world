@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-kurumi-world-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: self-hosted
+    timeout-minutes: 20
+    env:
+      PATH: /home/kurumi/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
+      CARGO_INCREMENTAL: "0"
+      CARGO_TARGET_DIR: /home/kurumi/.cache/cargo-target/kurumi-world
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: prune target if oversized
+        run: |
+          if [ -d "$CARGO_TARGET_DIR" ]; then
+            size_mb=$(du -sm "$CARGO_TARGET_DIR" | cut -f1)
+            echo "target size: ${size_mb} MB"
+            if [ "$size_mb" -gt 4096 ]; then
+              echo "target exceeds 4096 MB, cleaning"
+              rm -rf "$CARGO_TARGET_DIR"
+            fi
+          fi
+
+      - name: clippy sh
+        run: cargo clippy --manifest-path sh/Cargo.toml --locked --all-targets -- -D warnings
+
+      - name: test sh
+        run: cargo test --manifest-path sh/Cargo.toml --locked --all-targets
+
+      - name: clippy guestbook
+        run: cargo clippy --manifest-path guestbook/Cargo.toml --locked --all-targets -- -D warnings
+
+      - name: test guestbook
+        run: cargo test --manifest-path guestbook/Cargo.toml --locked --all-targets
