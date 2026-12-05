@@ -339,6 +339,9 @@ h2 {
   width: 12ch;
   padding: 0;
 }
+#sh-password::placeholder {
+  text-align: center;
+}
 .sh-opts input[type="checkbox"] {
   accent-color: var(--checkbox);
   margin: 0;
