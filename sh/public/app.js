@@ -1119,4 +1119,14 @@
 
   loadMe();
   loadFiles();
+
+  var updatedEl = document.getElementById("updated");
+  if (updatedEl) {
+    var modDate = new Date(document.lastModified);
+    if (!isNaN(modDate)) {
+      var pad2 = function (n) { return n < 10 ? "0" + n : "" + n; };
+      updatedEl.textContent =
+        modDate.getFullYear() + "-" + pad2(modDate.getMonth() + 1) + "-" + pad2(modDate.getDate());
+    }
+  }
 })();

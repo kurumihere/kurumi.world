@@ -956,7 +956,7 @@ fn render_unlock_page(id: &str, err: &str) -> String {
 </div>
 <footer>
 <hr>
-sh.kurumi.world / <a href="https://kurumi.world">kurumi.world</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
+last updated <span id="updated">2026-12-05</span> / sh.kurumi.world / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
 </footer>
 </main>
 </body>
@@ -1116,7 +1116,7 @@ fn render_markdown_view(id: &str, orig_name: &str, oneshot: bool, raw_path: &str
 </div>
 <footer>
 <hr>
-sh.kurumi.world / <a href="https://kurumi.world">kurumi.world</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
+last updated <span id="updated">2026-12-05</span> / sh.kurumi.world / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
 </footer>
 </main>
 <script src="/vendor/marked.min.js" defer></script>
@@ -1211,7 +1211,7 @@ fn render_code_view(id: &str, orig_name: &str, oneshot: bool, raw_path: &str, te
 </div>
 <footer>
 <hr>
-sh.kurumi.world / <a href="https://kurumi.world">kurumi.world</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
+last updated <span id="updated">2026-12-05</span> / sh.kurumi.world / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
 </footer>
 </main>
 <script src="/vendor/highlight.min.js" defer></script>
@@ -1297,7 +1297,7 @@ fn render_bundle_view(entry: &Entry) -> String {
 </div>
 <footer>
 <hr>
-sh.kurumi.world / <a href="https://kurumi.world">kurumi.world</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
+last updated <span id="updated">2026-12-05</span> / sh.kurumi.world / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button>
 </footer>
 </main>
 </body>
