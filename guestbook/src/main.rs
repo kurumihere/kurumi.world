@@ -194,10 +194,10 @@ impl App {
         let mut db = self.db.lock().unwrap();
         let initial_len = db.admin_sessions.len();
         db.admin_sessions.retain(|s| !ct_eq(s.token.as_bytes(), token.as_bytes()));
-        if db.admin_sessions.len() != initial_len {
-            if let Err(e) = self.save(&db) {
-                eprintln!("save failed after removing session: {e}");
-            }
+        if db.admin_sessions.len() != initial_len
+            && let Err(e) = self.save(&db)
+        {
+            eprintln!("save failed after removing session: {e}");
         }
     }
 
@@ -320,10 +320,10 @@ async fn create(State(app): State<Shared>, headers: HeaderMap, Json(req): Json<N
     {
         let mut last = app.last_post.lock().unwrap();
         let t = Instant::now();
-        if let Some(prev) = last.get(&ip) {
-            if t.duration_since(*prev) < POST_COOLDOWN {
-                return err(StatusCode::TOO_MANY_REQUESTS, "slow down a bit");
-            }
+        if let Some(prev) = last.get(&ip)
+            && t.duration_since(*prev) < POST_COOLDOWN
+        {
+            return err(StatusCode::TOO_MANY_REQUESTS, "slow down a bit");
         }
         if last.len() > 10_000 {
             last.retain(|_, p| t.duration_since(*p) < POST_COOLDOWN);
@@ -494,18 +494,18 @@ async fn require_admin(State(app): State<Shared>, req: Request, next: Next) -> R
         return err(StatusCode::SERVICE_UNAVAILABLE, "admin is disabled");
     };
 
-    if let Some(token) = get_cookie(req.headers(), SESSION_COOKIE).map(|s| s.to_string()) {
-        if let Some(extended) = app.check_and_touch_session(&token) {
-            let is_secure = is_request_secure(req.headers());
-            let mut res = next.run(req).await;
-            if extended {
-                let cookie = session_cookie_header(&token, SESSION_DURATION, is_secure);
-                if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
-                    res.headers_mut().append(header::SET_COOKIE, hv);
-                }
+    if let Some(token) = get_cookie(req.headers(), SESSION_COOKIE).map(|s| s.to_string())
+        && let Some(extended) = app.check_and_touch_session(&token)
+    {
+        let is_secure = is_request_secure(req.headers());
+        let mut res = next.run(req).await;
+        if extended {
+            let cookie = session_cookie_header(&token, SESSION_DURATION, is_secure);
+            if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+                res.headers_mut().append(header::SET_COOKIE, hv);
             }
-            return res;
         }
+        return res;
     }
 
     let basic_auth_valid = req
