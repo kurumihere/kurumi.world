@@ -461,9 +461,6 @@ h2 {
   display: flex;
   padding: 0 12px 0 0;
 }
-.sh-line:hover {
-  background: var(--border-soft);
-}
 .sh-ln {
   flex: 0 0 auto;
   min-width: 4.5ch;
