@@ -4,10 +4,9 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 host=${DEPLOY_HOST:-vps}
 sh_host=${SH_DEPLOY_HOST:-server}
-engine=${CONTAINER_ENGINE:-podman}
+builder=${BUILD_HOST:-server}
 url=https://kurumi.world
 sh_url=https://sh.kurumi.world
-image=docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578
 
 status() {
   for path in / /keys /tools.html /api/guestbook; do
@@ -35,45 +34,41 @@ trap 'rm -rf -- "$stage"' EXIT
 printf 'Using local commit %s\n' "$commit"
 
 build() {
-  local crate=$1 binary=$2
-  git archive "$commit" "$crate" | "$engine" run --rm -i --platform linux/amd64 "$image" \
-    sh -ec '
-      mkdir /src
-      tar -xf - -C /src
-      cd "/src/$1"
-      apt-get update -qq >&2
-      apt-get install -y --no-install-recommends build-essential ca-certificates >&2
-      cargo build --locked --release
-      cat "target/release/$2"
-    ' _ "$crate" "$binary" > "$stage/$binary"
+  git archive "$commit" | ssh -aT -o BatchMode=yes "$builder" "set -eu
+    stage=\$(mktemp -d)
+    trap 'rm -rf -- \"\$stage\"' EXIT
+    tar -xmf - -C \"\$stage\"
+    cd \"\$stage\"
+    bash deploy/build-release.sh $target"
 }
 
 send() {
   local destination=$1 component=$2
   shift 2
   tar -C "$stage" -cf - install-release.sh "$@" |
-    ssh -o BatchMode=yes "$destination" "set -eu
+    ssh -aT -o BatchMode=yes "$destination" "set -eu
       stage=\$(mktemp -d)
       trap 'rm -rf -- \"\$stage\"' EXIT
-      tar -xf - -C \"\$stage\"
+      tar -xmf - -C \"\$stage\"
       bash \"\$stage/install-release.sh\" $component \"\$stage\""
 }
 
-case $target in all|guestbook|build) build guestbook guestbook ;; esac
-case $target in all|sh|build) build sh sh-server ;; esac
-[[ $target != build ]] || exit 0
+if [[ $target == build ]]; then
+  build
+  exit
+fi
 
-git show "$commit:deploy/install-release.sh" > "$stage/install-release.sh"
+archive="$stage/release.tar"
+build > "$archive"
+tar -xmf "$archive" -C "$stage"
 case $target in
   all|site)
-    git archive "$commit" public | tar -xf - -C "$stage"
     send "$host" site public
     ;;
 esac
 case $target in all|guestbook) send "$host" guestbook guestbook ;; esac
 case $target in
   all|sh)
-    git archive "$commit" sh/public | tar -xf - -C "$stage"
     send "$sh_host" sh sh-server sh/public
     ;;
 esac
