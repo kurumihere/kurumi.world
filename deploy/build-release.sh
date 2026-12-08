@@ -16,9 +16,11 @@ build() {
       cd "/src/$1"
       apt-get update -qq >&2
       apt-get install -y --no-install-recommends build-essential ca-certificates >&2
-      cargo build --locked --release
+      chown -R "$3:$4" /src
+      HOME=/src \
+        setpriv --reuid "$3" --regid "$4" --clear-groups cargo build --locked --release >&2
       cat "target/release/$2"
-    ' _ "$crate" "$binary" > "$stage/$binary"
+    ' _ "$crate" "$binary" "$(id -u)" "$(id -g)" > "$stage/$binary"
 }
 
 case $target in all|guestbook|build) build guestbook guestbook ;; esac
