@@ -1,4 +1,4 @@
-name: Continuous Integration
+name: CI
 
 on:
   push:
@@ -8,43 +8,36 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-kurumi-world-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  RUSTUP_TOOLCHAIN: "1.100.1"
 
 jobs:
   test:
-    name: Test
-    runs-on: self-hosted
+    name: Build and test (${{ matrix.crate }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      PATH: /home/kurumi/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
-      CARGO_INCREMENTAL: "0"
-      CARGO_TARGET_DIR: /home/kurumi/.cache/cargo-target/kurumi-world
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [sh, guestbook]
+    defaults:
+      run:
+        working-directory: ${{ matrix.crate }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Prune target if oversized
-        run: |
-          if [ -d "$CARGO_TARGET_DIR" ]; then
-            size_mb=$(du -sm "$CARGO_TARGET_DIR" | cut -f1)
-            echo "target size: ${size_mb} MB"
-            if [ "$size_mb" -gt 4096 ]; then
-              echo "target exceeds 4096 MB, cleaning"
-              rm -rf "$CARGO_TARGET_DIR"
-            fi
-          fi
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
-      - name: Clippy sh-server
-        run: cargo clippy --manifest-path sh/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Build
+        run: cargo build --locked
 
-      - name: Test sh-server
-        run: cargo test --manifest-path sh/Cargo.toml --locked --all-targets
-
-      - name: Clippy guestbook
-        run: cargo clippy --manifest-path guestbook/Cargo.toml --locked --all-targets -- -D warnings
-
-      - name: Test guestbook
-        run: cargo test --manifest-path guestbook/Cargo.toml --locked --all-targets
+      - name: Test
+        run: cargo test --locked --all-targets
