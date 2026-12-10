@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")"
+source deploy/github-deployment.sh
 host=${DEPLOY_HOST:-vps}
 sh_host=${SH_DEPLOY_HOST:-server}
 builder=${BUILD_HOST:-server}
@@ -63,12 +64,19 @@ build > "$archive"
 tar -xmf "$archive" -C "$stage"
 case $target in
   all|site)
-    send "$host" site public
+    record_deployment kurumihere/kurumi.world "$commit" production-site "$url/" \
+      send "$host" site public
     ;;
 esac
-case $target in all|guestbook) send "$host" guestbook guestbook ;; esac
+case $target in
+  all|guestbook)
+    record_deployment kurumihere/kurumi.world "$commit" production-guestbook "$url/api/guestbook" \
+      send "$host" guestbook guestbook
+    ;;
+esac
 case $target in
   all|sh)
-    send "$sh_host" sh sh-server sh/public
+    record_deployment kurumihere/kurumi.world "$commit" production-sh "$sh_url/" \
+      send "$sh_host" sh sh-server sh/public
     ;;
 esac
