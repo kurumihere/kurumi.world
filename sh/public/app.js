@@ -1,3 +1,4 @@
+import { refreshSpace } from "./space.js";
 import { renderCode, renderMarkdown } from "./preview.js";
 import { addTextPreview, copyText, formatBytes, fullUrl, shortName, uploadLimitError } from "./file-display.js";
 import { initAuth } from "./auth.js";
@@ -310,6 +311,7 @@ function uploadQueuedMedia() {
     mediaCancel.disabled = false;
     clearMediaQueue();
     statusEl.textContent = "inserted";
+    refreshSpace();
     loadFiles();
   }).catch(function (err) {
     mediaInsert.disabled = false;
@@ -417,6 +419,7 @@ form.addEventListener("submit", function (e) {
       resultLink.textContent = url;
       resultBox.hidden = false;
       resetForm();
+      refreshSpace();
       loadFiles();
     }).catch(function (err) {
       submitBtn.disabled = false;
@@ -503,6 +506,7 @@ form.addEventListener("submit", function (e) {
       resultLink.textContent = url;
       resultBox.hidden = false;
       resetForm();
+      refreshSpace();
       loadFiles();
     } else {
       var errors = {

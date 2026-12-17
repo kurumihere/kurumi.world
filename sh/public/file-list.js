@@ -1,3 +1,4 @@
+import { refreshSpace } from "./space.js";
 import { copyText, filePath, formatBytes, fullUrl, shortName } from "./file-display.js";
 
 export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
@@ -135,6 +136,7 @@ export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
               resultBox.hidden = true;
               statusEl.textContent = "";
             }
+            refreshSpace();
             loadFiles();
           } else {
             dbtn.disabled = false;
