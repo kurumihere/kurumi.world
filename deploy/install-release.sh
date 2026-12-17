@@ -82,7 +82,7 @@ health() {
 }
 
 case $component in
-  site) health https://kurumi.world/ https://kurumi.world/keys https://kurumi.world/tools.html ;;
+  site) health https://kurumi.world/ https://kurumi.world/tools.html ;;
   guestbook) health https://kurumi.world/api/guestbook ;;
   sh) health https://sh.kurumi.world/ ;;
 esac

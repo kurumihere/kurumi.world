@@ -593,7 +593,7 @@ async fn admin_login(
     res
 }
 
-/// Serves a top-level file of the site (index.html, keys, *.css, *.js).
+/// Serves a top-level file of the site (index.html, *.css, *.js).
 fn serve_static(dir: &std::path::Path, path: &str) -> Response {
     let name = match path.trim_start_matches('/') {
         "" => "index.html",
@@ -608,7 +608,6 @@ fn serve_static(dir: &std::path::Path, path: &str) -> Response {
         Some("js") => "text/javascript; charset=utf-8",
         Some("png") => "image/png",
         Some("svg") => "image/svg+xml",
-        None if name == "keys" => "text/plain; charset=utf-8",
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     match fs::read(dir.join(name)) {
