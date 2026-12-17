@@ -13,7 +13,6 @@
     "otter", "crow", "hamster", "kernel", "process", "packet", "goblin", "bunny"];
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   function randomName() { return pick(adj) + " " + pick(noun); }
-  function fitName() { nameInput.style.width = Math.max(4, nameInput.value.length + 1) + "ch"; }
 
   var placeholders = [
     "meow meow maow purr",
@@ -41,60 +40,52 @@
   var saved = null;
   try { saved = localStorage.getItem("gb-name"); } catch (e) {}
   nameInput.value = saved || randomName();
-  fitName();
-  nameInput.addEventListener("input", fitName);
   document.getElementById("gb-dice").addEventListener("click", function () {
     nameInput.value = randomName();
-    fitName();
   });
 
   linkBtn.addEventListener("click", function () {
-    urlInput.hidden = !urlInput.hidden;
-    linkBtn.className = urlInput.hidden ? "gb-btn" : "gb-btn on";
+    urlInput.disabled = urlInput.hidden = !urlInput.hidden;
+    linkBtn.textContent = urlInput.hidden ? "+ link" : "remove link";
+    linkBtn.setAttribute("aria-expanded", String(!urlInput.hidden));
     if (!urlInput.hidden) urlInput.focus();
   });
 
-  function fmt(ts) {
-    var d = new Date(ts * 1000);
-    function p(n) { return n < 10 ? "0" + n : "" + n; }
-    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
-      " " + p(d.getHours()) + ":" + p(d.getMinutes());
-  }
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
+  function el(tag, text) {
+    var node = document.createElement(tag);
+    node.textContent = text;
+    return node;
   }
 
   function render(entries) {
-    list.textContent = "";
+    list.replaceChildren();
     if (!entries.length) {
-      list.appendChild(el("p", "gb-empty", "no entries yet. be the first :3"));
+      list.append(el("p", "no entries yet. be the first :3"));
       return;
     }
-    entries.forEach(function (e) {
-      var box = el("div", "gb-entry");
-      var head = el("div", "gb-head");
-      var who;
+    entries.slice().reverse().forEach(function (e) {
+      var entry = document.createElement("p");
+      var author = el("b", e.name);
       if (e.url) {
-        who = el("a", null, e.name);
-        who.href = e.url;
-        who.rel = "nofollow ugc noopener noreferrer";
-        who.target = "_blank";
-      } else {
-        who = el("b", null, e.name);
+        var link = el("a", e.name);
+        link.href = e.url;
+        link.rel = "nofollow ugc noopener noreferrer";
+        link.target = "_blank";
+        author.replaceChildren(link);
       }
-      head.appendChild(who);
-      head.appendChild(document.createTextNode(" #" + e.id + " " + fmt(e.created)));
-      box.appendChild(head);
-      box.appendChild(el("div", "gb-msg", e.message));
-      if (e.reply) box.appendChild(el("div", "gb-reply", "> " + e.reply));
-      if (e.private) box.appendChild(el("div", "gb-pending", "// private: only you and kurumi can see this"));
-      else if (e.pending) box.appendChild(el("div", "gb-pending", "// waiting for a reply: only you can see this for now"));
-      list.appendChild(box);
+      author.append(":");
+      var date = new Date(e.created * 1000);
+      var time = el("time", date.toLocaleDateString("ru-RU") + " " +
+        date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
+      time.dateTime = date.toISOString();
+      var meta = document.createElement("small");
+      meta.append(time);
+      if (e.private) meta.append(" / private: only you and kurumi can see this");
+      else if (e.pending) meta.append(" / waiting for a reply: only you can see this for now");
+      entry.append(author, " ", el("span", e.message), " ", meta);
+      if (e.reply) entry.append(document.createElement("br"), el("span", "> " + e.reply));
+      list.append(entry);
     });
-    list.scrollTop = list.scrollHeight;
   }
 
   // Entries this browser posted: [{id, token}], so the author can see
@@ -127,7 +118,7 @@
       render(entries);
     }).catch(function () {
       list.textContent = "";
-      list.appendChild(el("p", "gb-empty", "guestbook is offline right now"));
+      list.appendChild(el("p", "guestbook is offline right now"));
     });
   }
   load();

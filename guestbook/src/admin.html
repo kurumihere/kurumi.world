@@ -6,81 +6,22 @@
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
 <title>guestbook admin</title>
-<script src="/theme.js"></script>
-<link rel="stylesheet" href="/style.css">
 <style>
-h1 {
-  color: var(--strong);
-  font-size: 1.05em;
-  margin: 0 0 4px;
-}
-.muted {
-  color: var(--muted);
-}
-.filters {
-  margin: 0 0 16px;
-}
-.filters button.on {
-  color: var(--page);
-  background: var(--text);
-}
-.entry {
-  border-top: 1px solid var(--border);
-  padding: 12px 0;
-}
-.tag {
-  color: var(--page);
-  background: var(--muted);
-  padding: 0 4px;
-  font-size: 0.85em;
-}
-.tag.pub {
-  background: var(--text);
-}
-.msg {
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  margin: 4px 0;
-}
-textarea {
-  display: block;
-  width: 100%;
-  min-height: 3em;
-  margin: 6px 0;
-  background: var(--page);
-  color: var(--text);
-  border: 1px solid var(--border);
-  font: inherit;
-  padding: 6px;
-  resize: vertical;
-}
-button {
-  background: var(--page);
-  color: var(--text);
-  border: 1px solid var(--disabled);
-  font: inherit;
-  font-size: 0.9em;
-  padding: 1px 8px;
-  cursor: pointer;
-}
-button:hover {
-  border-color: var(--text);
-}
-.err {
-  color: var(--strong);
-}
+#list { overflow-wrap: anywhere; }
+.msg { white-space: pre-wrap; }
+textarea { display: block; max-width: 100%; box-sizing: border-box; margin: .5em 0; }
 </style>
 </head>
 <body>
 <main>
-<h1>guestbook admin</h1>
-<p class="muted">approve, hide, reply, delete. <a href="/">back to site</a> / <button type="button" id="theme-toggle" class="theme-toggle">[theme: auto]</button> / <button type="button" id="logout">[logout]</button></p>
+<nav><a href="/">kurumi.world</a> / <b>guestbook admin</b></nav>
+<hr>
 <p class="filters">
-<button data-f="pending" class="on">pending</button>
+<button data-f="pending">pending</button>
 <button data-f="private">private</button>
 <button data-f="published">published</button>
 <button data-f="all">all</button>
-<span id="status" class="muted"></span>
+<span id="status"></span>
 </p>
 <div id="list"></div>
 </main>
@@ -114,9 +55,8 @@ button:hover {
       " " + p(d.getHours()) + ":" + p(d.getMinutes());
   }
 
-  function el(tag, cls, text) {
+  function el(tag, text) {
     var e = document.createElement(tag);
-    if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
   }
@@ -145,32 +85,37 @@ button:hover {
   function render() {
     list.textContent = "";
     var shown = entries.filter(match);
-    if (!shown.length) list.appendChild(el("p", "muted", "nothing here"));
+    if (!shown.length) list.appendChild(el("p", "nothing here"));
     shown.forEach(function (e) {
-      var box = el("div", "entry");
+      var box = el("article");
+      box.appendChild(el("hr"));
 
-      var head = el("div", "head");
-      head.appendChild(el("b", null, e.name));
+      var head = el("div");
+      head.appendChild(el("b", e.name));
       head.appendChild(document.createTextNode(" "));
-      head.appendChild(el("span", "muted", "#" + e.id + " " + fmt(e.created) + " " + e.ip + " "));
-      if (e.private) head.appendChild(el("span", "tag", "private"));
-      else if (e.approved) head.appendChild(el("span", "tag pub", "published"));
-      else head.appendChild(el("span", "tag", "pending"));
+      head.appendChild(el("span", "#" + e.id + " " + fmt(e.created) + " " + e.ip + " "));
+      if (e.private) head.appendChild(el("span", "private"));
+      else if (e.approved) head.appendChild(el("span", "published"));
+      else head.appendChild(el("span", "pending"));
       box.appendChild(head);
 
       if (e.url) {
-        var u = el("div", "muted", e.url);
+        var u = el("div", e.url);
         box.appendChild(u);
       }
-      box.appendChild(el("div", "msg", e.message));
+      var message = el("div", e.message);
+      message.className = "msg";
+      box.appendChild(message);
 
       var reply = el("textarea");
+      reply.cols = 48;
+      reply.rows = 3;
       reply.placeholder = "reply (empty = no reply)";
       reply.value = e.reply || "";
       box.appendChild(reply);
 
       function btn(label, fn) {
-        var b = el("button", null, label);
+        var b = el("button", label);
         b.addEventListener("click", fn);
         box.appendChild(b);
         box.appendChild(document.createTextNode(" "));
@@ -209,13 +154,12 @@ button:hover {
   }
 
   Array.prototype.forEach.call(document.querySelectorAll(".filters button"), function (b) {
-    if (b.getAttribute("data-f") === filter) b.className = "on";
-    else b.className = "";
+    b.disabled = b.getAttribute("data-f") === filter;
     b.addEventListener("click", function () {
       filter = b.getAttribute("data-f");
       try { localStorage.setItem("gb_admin_filter", filter); } catch (e) {}
       Array.prototype.forEach.call(document.querySelectorAll(".filters button"), function (x) {
-        x.className = x === b ? "on" : "";
+        x.disabled = x === b;
       });
       render();
     });
