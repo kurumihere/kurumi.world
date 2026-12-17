@@ -317,7 +317,7 @@ async fn serve_file_response(
         let _ = tokio::fs::remove_file(path).await;
     }
 
-    let stream = ReaderStream::new(file);
+    let stream = ReaderStream::with_capacity(file, 256 * 1024);
     let mut resp = Response::new(Body::from_stream(stream));
     let ct_str = if (mime.starts_with("text/")
         || mime == "application/json"
