@@ -1,101 +1,106 @@
-import { formatBytes, shortName } from "./file-display.js";
+import { addTextPreview, formatBytes, shortName, uploadLimitError } from "./file-display.js";
 
 export function initFilePicker(onChange, onDrop, statusEl) {
   var drop = document.getElementById("sh-drop");
   var dropLabel = document.getElementById("sh-drop-label");
   var dropList = document.getElementById("sh-drop-list");
   var dropClearBtn = document.getElementById("sh-drop-clear");
-  var dropUrl = null;
   var fileInput = document.getElementById("sh-file");
   var selectedFiles = [];
 
-  function renderDropFiles() {
-    if (dropUrl) {
-      URL.revokeObjectURL(dropUrl);
-      dropUrl = null;
+  function addPreview(parent, file, collapsed) {
+    var kind = file.type.split("/")[0];
+    if (kind === "text" || /\.(txt|md|json|csv|log|js|ts|css|html|xml|py|rs|c|cpp|h|sh|toml|yaml|yml)$/i.test(file.name)) {
+      addTextPreview(parent, file, !collapsed);
+      return;
     }
-    var oldPrev = drop.querySelector(".sh-drop-preview");
-    if (oldPrev) oldPrev.remove();
-    dropList.textContent = "";
+    if (!["image", "audio", "video"].includes(kind)) return;
 
-    if (selectedFiles.length === 0) {
-      drop.classList.remove("has-file");
-      dropLabel.textContent = "drop files here, click to browse, or ctrl+v";
-      dropList.hidden = true;
-      dropClearBtn.hidden = true;
-      fileInput.value = "";
-    } else if (selectedFiles.length === 1) {
-      var f = selectedFiles[0];
-      drop.classList.add("has-file");
-      dropList.hidden = true;
-      dropClearBtn.hidden = false;
-      if (/^image\//i.test(f.type)) {
-        dropUrl = URL.createObjectURL(f);
-        var img = document.createElement("img");
-        img.className = "sh-drop-preview";
-        img.src = dropUrl;
-        img.alt = f.name;
-        drop.insertBefore(img, dropLabel);
-      } else if (/^video\//i.test(f.type)) {
-        dropUrl = URL.createObjectURL(f);
-        var vid = document.createElement("video");
-        vid.className = "sh-drop-preview";
-        vid.src = dropUrl;
-        vid.controls = true;
-        vid.muted = true;
-        drop.insertBefore(vid, dropLabel);
-      }
-      dropLabel.textContent = f.name + " (" + formatBytes(f.size) + ")";
+    var media = document.createElement(kind === "image" ? "img" : kind);
+    media.className = "sh-drop-preview";
+    if (kind === "image") {
+      media.alt = file.name;
+      media.loading = "lazy";
     } else {
-      drop.classList.add("has-file");
-      dropClearBtn.hidden = false;
-      var total = 0;
-      selectedFiles.forEach(function (item) { total += item.size || 0; });
-      dropLabel.textContent = selectedFiles.length + " files (" + formatBytes(total) + ")";
-      dropList.hidden = false;
-      selectedFiles.forEach(function (item, idx) {
-        var li = document.createElement("li");
-        var nameSpan = document.createElement("span");
-        nameSpan.textContent = shortName(item.name, 40);
-        if (item.name !== nameSpan.textContent) nameSpan.title = item.name;
-        li.appendChild(nameSpan);
-
-        var sz = document.createElement("span");
-        sz.className = "sh-meta";
-        sz.textContent = formatBytes(item.size || 0);
-        li.appendChild(sz);
-
-        var rm = document.createElement("button");
-        rm.type = "button";
-        rm.className = "gb-btn";
-        rm.textContent = "[x]";
-        rm.title = "remove";
-        rm.addEventListener("click", function () {
-          selectedFiles.splice(idx, 1);
-          renderDropFiles();
-        });
-        li.appendChild(rm);
-        dropList.appendChild(li);
-      });
+      media.controls = true;
+      media.preload = "metadata";
+      media.setAttribute("aria-label", file.name);
     }
+
+    if (collapsed && kind !== "image") {
+      var details = document.createElement("details");
+      var summary = document.createElement("summary");
+      summary.textContent = "preview";
+      details.append(summary, media);
+      details.addEventListener("toggle", function () {
+        if (details.open && details.isConnected && !media.src) {
+          media.src = URL.createObjectURL(file);
+        } else if (!details.open && kind !== "image") {
+          media.pause();
+        }
+      });
+      parent.append(details);
+    } else {
+      media.src = URL.createObjectURL(file);
+      parent.append(media);
+    }
+  }
+
+  function renderDropFiles() {
+    dropList.querySelectorAll(".sh-drop-preview").forEach(function (media) {
+      if (media instanceof HTMLMediaElement) media.pause();
+      if (media.src) URL.revokeObjectURL(media.src);
+    });
+    dropList.replaceChildren();
+    dropList.hidden = selectedFiles.length === 0;
+    dropClearBtn.hidden = selectedFiles.length < 2;
+    var total = selectedFiles.reduce((sum, item) => sum + item.size, 0);
+    dropLabel.textContent = selectedFiles.length > 1
+      ? selectedFiles.length + " files (" + formatBytes(total) + ")"
+      : "drop files here or ctrl+v";
+
+    selectedFiles.forEach(function (item, idx) {
+      var li = document.createElement("li");
+      var name = document.createElement("span");
+      name.textContent = shortName(item.name, 40);
+      if (item.name !== name.textContent) name.title = item.name;
+      var rm = document.createElement("button");
+      rm.type = "button";
+      rm.textContent = "delete";
+      rm.setAttribute("aria-label", "delete " + item.name);
+      rm.addEventListener("click", function () {
+        selectedFiles.splice(idx, 1);
+        statusEl.textContent = "";
+        renderDropFiles();
+      });
+      li.append(name, " (" + formatBytes(item.size) + ") ", rm);
+      addPreview(li, item, selectedFiles.length > 4);
+      dropList.appendChild(li);
+    });
     onChange();
   }
 
-  function setFiles(list) {
-    if (!list || list.length === 0) {
-      selectedFiles = [];
-    } else {
-      selectedFiles = Array.prototype.slice.call(list);
-    }
+  function addFiles(files) {
+    var next = selectedFiles.concat(Array.from(files));
+    var error = uploadLimitError(next);
+    statusEl.textContent = error;
+    if (error) return;
+    selectedFiles = next;
+    renderDropFiles();
+  }
+
+  function clear() {
+    selectedFiles = [];
     renderDropFiles();
   }
 
   fileInput.addEventListener("change", function () {
-    if (fileInput.files && fileInput.files.length > 0) setFiles(fileInput.files);
+    addFiles(fileInput.files);
+    fileInput.value = "";
   });
 
   dropClearBtn.addEventListener("click", function () {
-    setFiles(null);
+    clear();
     statusEl.textContent = "";
   });
 
@@ -114,15 +119,12 @@ export function initFilePicker(onChange, onDrop, statusEl) {
   drop.addEventListener("drop", function (e) {
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       onDrop();
-      setFiles(e.dataTransfer.files);
+      addFiles(e.dataTransfer.files);
     }
   });
-  drop.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      fileInput.click();
-    }
+  document.getElementById("sh-browse").addEventListener("click", function () {
+    fileInput.click();
   });
 
-  return { setFiles, get files() { return selectedFiles; } };
+  return { addFiles, clear, get files() { return selectedFiles; } };
 }

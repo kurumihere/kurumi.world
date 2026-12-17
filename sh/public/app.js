@@ -1,5 +1,5 @@
 import { renderCode, renderMarkdown } from "./preview.js";
-import { copyText, formatBytes, fullUrl, shortName } from "./file-display.js";
+import { addTextPreview, copyText, formatBytes, fullUrl, shortName, uploadLimitError } from "./file-display.js";
 import { initAuth } from "./auth.js";
 import { initFileList } from "./file-list.js";
 import { initFilePicker } from "./file-picker.js";
@@ -16,6 +16,7 @@ var mdToggle = document.getElementById("sh-md-toggle");
 var previewToggle = document.getElementById("sh-preview-toggle");
 var addTextBtn = document.getElementById("sh-add-text");
 var textQueueEl = document.getElementById("sh-text-queue");
+var addMediaBtn = document.getElementById("sh-add-media");
 var mediaInput = document.getElementById("sh-media");
 var mediaQueue = document.getElementById("sh-media-queue");
 var mediaInfo = document.getElementById("sh-media-info");
@@ -60,24 +61,8 @@ function editPaste(file, content) {
   textInput.focus();
 }
 
-var mainEl = document.querySelector("main");
-
 function updatePasteSize() {
-  if (mode !== "paste") {
-    mainEl.style.maxWidth = "";
-    textInput.style.height = "";
-    return;
-  }
-  var lines = (textInput.value || "").split("\n");
-  var maxLen = 0;
-  for (var i = 0; i < lines.length; i++) {
-    if (lines[i].length > maxLen) maxLen = lines[i].length;
-  }
-  if (maxLen > 74) {
-    mainEl.style.maxWidth = "min(96vw, " + Math.min(maxLen + 10, 204) + "ch)";
-  } else {
-    mainEl.style.maxWidth = "";
-  }
+  if (mode !== "paste") return;
   textInput.style.height = "auto";
   var top = textInput.getBoundingClientRect().top;
   var maxH = Math.max(180, window.innerHeight - top - 140);
@@ -89,10 +74,15 @@ function updateTitleVisibility() {
 }
 
 function setMode(next) {
+  if (next !== "file") {
+    document.querySelectorAll('[data-panel="file"] :is(audio, video)').forEach(function (media) {
+      media.pause();
+    });
+  }
   mode = next;
   tabs.forEach(function (t) {
     var active = t.getAttribute("data-tab") === mode;
-    t.classList.toggle("on", active);
+    t.disabled = active;
     t.setAttribute("aria-selected", active ? "true" : "false");
   });
   panels.forEach(function (p) {
@@ -106,7 +96,7 @@ function setMode(next) {
   if (!allowNever && expireInput.value === "never") {
     expireInput.value = "600";
   }
-  submitBtn.textContent = editingId ? "[save]" : "[upload]";
+  submitBtn.textContent = editingId ? "save" : "upload";
   clearBtn.hidden = !editingId;
   addTextBtn.hidden = !!editingId;
   statusEl.textContent = "";
@@ -120,7 +110,7 @@ tabs.forEach(function (t) {
 
 function resetForm() {
   editingId = null;
-  picker.setFiles(null);
+  picker.clear();
   queuedTexts = [];
   renderTextQueue();
   titleInput.value = "";
@@ -131,7 +121,7 @@ function resetForm() {
   setPreview(false);
   setMarkdown(false);
   clearMediaQueue();
-  submitBtn.textContent = "[upload]";
+  submitBtn.textContent = "upload";
   clearBtn.hidden = true;
   addTextBtn.hidden = false;
   updatePasteSize();
@@ -142,7 +132,7 @@ clearBtn.addEventListener("click", function () {
   if (editingId) {
     resetForm();
   } else {
-    picker.setFiles(null);
+    picker.clear();
   }
   statusEl.textContent = "";
 });
@@ -161,7 +151,16 @@ function insertAtCursor(snippet) {
   updateTitleVisibility();
 }
 
+var clearTexts = document.getElementById("sh-text-clear");
+clearTexts.addEventListener("click", function () {
+  queuedTexts = [];
+  bundleTitleInput.value = "";
+  renderTextQueue();
+  statusEl.textContent = "";
+});
+
 function renderTextQueue() {
+  clearTexts.hidden = queuedTexts.length < 2;
   textQueueEl.textContent = "";
   textQueueEl.hidden = queuedTexts.length === 0;
   bundleTitleBox.hidden = queuedTexts.length === 0;
@@ -174,20 +173,18 @@ function renderTextQueue() {
     li.appendChild(nameSpan);
 
     var sz = document.createElement("span");
-    sz.className = "sh-meta";
     sz.textContent = formatBytes(item.blob.size);
-    li.appendChild(sz);
+    li.append(" ", sz, " ");
 
     var rm = document.createElement("button");
     rm.type = "button";
-    rm.className = "gb-btn";
-    rm.textContent = "[x]";
-    rm.title = "remove";
+    rm.textContent = "delete";
     rm.addEventListener("click", function () {
       queuedTexts.splice(idx, 1);
       renderTextQueue();
     });
     li.appendChild(rm);
+    addTextPreview(li, item.blob, false);
     textQueueEl.appendChild(li);
   });
 }
@@ -199,7 +196,13 @@ addTextBtn.addEventListener("click", function () {
     return;
   }
   statusEl.textContent = "";
-  queuedTexts.push(buildPasteItem(textInput.value, titleInput.value, isMarkdown));
+  var item = buildPasteItem(textInput.value, titleInput.value, isMarkdown);
+  var error = uploadLimitError(queuedTexts.concat(item).map(entry => entry.blob));
+  if (error) {
+    statusEl.textContent = error;
+    return;
+  }
+  queuedTexts.push(item);
   textInput.value = "";
   titleInput.value = "";
   if (isPreview) setPreview(false);
@@ -214,26 +217,22 @@ window.addEventListener("resize", updatePasteSize);
 
 function setMarkdown(next) {
   isMarkdown = next;
-  mdToggle.textContent = "[markdown: " + (isMarkdown ? "on" : "off") + "]";
+  addMediaBtn.hidden = !isMarkdown;
+  mdToggle.textContent = "markdown: " + (isMarkdown ? "on" : "off");
   mdToggle.setAttribute("aria-pressed", isMarkdown ? "true" : "false");
-  mdToggle.classList.toggle("on", isMarkdown);
   if (isPreview) setPreview(true);
 }
 
 function setPreview(next) {
   isPreview = next;
-  previewToggle.classList.toggle("on", isPreview);
-  previewToggle.textContent = isPreview ? "[edit]" : "[preview]";
+  previewToggle.textContent = isPreview ? "edit" : "preview";
   textInput.hidden = isPreview;
   previewEl.hidden = !isPreview;
   if (!isPreview) return;
   if (isMarkdown) {
-    previewEl.className = "sh-md sh-preview";
     renderMarkdown(previewEl, textInput.value);
   } else {
-    previewEl.className = "sh-code-wrap sh-preview";
     const pre = document.createElement("pre");
-    pre.className = "sh-code";
     const extension = titleInput.value.trim().match(/\.([a-z0-9]{1,12})$/i);
     renderCode(pre, textInput.value, extension?.[1].toLowerCase());
     previewEl.replaceChildren(pre);
@@ -250,6 +249,11 @@ previewToggle.addEventListener("click", function () {
 function queueMedia(fileList) {
   var files = Array.prototype.slice.call(fileList || []);
   if (files.length === 0) return;
+  var error = files.map(file => uploadLimitError([file])).find(Boolean);
+  if (error) {
+    statusEl.textContent = error;
+    return;
+  }
   pendingMedia = pendingMedia.concat(files);
   if (!isMarkdown) setMarkdown(true);
   if (isPreview) setPreview(false);
@@ -317,6 +321,10 @@ function uploadQueuedMedia() {
 mediaInsert.addEventListener("click", uploadQueuedMedia);
 mediaCancel.addEventListener("click", clearMediaQueue);
 
+addMediaBtn.addEventListener("click", function () {
+  mediaInput.click();
+});
+
 mediaInput.addEventListener("change", function () {
   queueMedia(mediaInput.files);
 });
@@ -342,7 +350,7 @@ document.addEventListener("paste", function (e) {
       queueMedia(files);
     } else {
       setMode("file");
-      picker.setFiles(files);
+      picker.addFiles(files);
     }
     return;
   }
@@ -461,6 +469,11 @@ form.addEventListener("submit", function (e) {
     }
   }
 
+  var error = uploadLimitError(fd.getAll("file"));
+  if (error) {
+    statusEl.textContent = error;
+    return;
+  }
   if (expireInput.value) fd.append("expire", expireInput.value);
   if (passwordInput && passwordInput.value) fd.append("password", passwordInput.value);
   if (oneshotInput.checked) fd.append("oneshot", "1");
@@ -492,7 +505,13 @@ form.addEventListener("submit", function (e) {
       resetForm();
       loadFiles();
     } else {
-      statusEl.textContent = "error " + xhr.status;
+      var errors = {
+        408: "upload timed out",
+        413: "upload too large",
+        429: "upload limit reached, try again later",
+        507: "not enough free space on the server"
+      };
+      statusEl.textContent = errors[xhr.status] || "error " + xhr.status;
     }
   });
 

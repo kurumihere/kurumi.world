@@ -14,7 +14,7 @@ pub(crate) fn render_unlock_page(id: &str, err: &str) -> String {
     let err_html = if err.is_empty() {
         String::new()
     } else {
-        format!(r#"<p class="sh-status">{}</p>"#, html_escape(err))
+        format!(r#"<p>{}</p>"#, html_escape(err))
     };
     let body = format!(
         include_str!("templates/unlock.html"),
@@ -79,7 +79,7 @@ pub(crate) fn render_markdown_view(
     let raw_link = if oneshot {
         String::new()
     } else {
-        format!(r#"<a href="{raw_path}?raw=1">[raw]</a>"#)
+        format!(r#"<a href="{raw_path}?raw=1">raw</a>"#)
     };
     let body = format!(
         include_str!("templates/markdown.html"),
@@ -117,12 +117,12 @@ pub(crate) fn render_code_view(
     let raw_link = if oneshot {
         String::new()
     } else {
-        format!(r#"<a href="{raw_path}?raw=1">[raw]</a>"#)
+        format!(r#"<a href="{raw_path}?raw=1">raw</a>"#)
     };
     let mut lines_html = String::new();
     for (i, line) in text.split('\n').enumerate() {
         lines_html.push_str(&format!(
-            r#"<div class="sh-line"><span class="sh-ln">{}</span><span class="sh-lc">{}</span></div>"#,
+            r#"<div><span class="sh-ln">{}</span>{}</div>"#,
             i + 1,
             html_escape(line)
         ));
@@ -148,12 +148,12 @@ pub(crate) fn render_bundle_view(entry: &Entry) -> String {
         let size = format_bytes(item.size);
         let raw_html = if !entry.oneshot && is_text_mime(&item.mime) && item.size <= 2 * 1024 * 1024
         {
-            format!(r#" <a href="{href}?raw=1">[raw]</a>"#)
+            format!(r#" <a href="{href}?raw=1">raw</a>"#)
         } else {
             String::new()
         };
         list_html.push_str(&format!(
-            r#"<li><a href="{href}">{name}</a> <span class="sh-meta">({size})</span>{raw_html}</li>"#
+            r#"<li><a href="{href}">{name}</a> <small>({size})</small>{raw_html}</li>"#
         ));
     }
     let meta = if entry.oneshot {

@@ -20,20 +20,15 @@ export function renderCode(pre, text, lang) {
   if (lang && lang !== "txt" && window.hljs && window.hljs.getLanguage(lang)) {
     var res = window.hljs.highlight(text, { language: lang });
     pre.innerHTML = res.value.split("\n").map(function (line, i) {
-      return '<div class="sh-line"><span class="sh-ln">' + (i + 1) + '</span><span class="sh-lc">' + line + '</span></div>';
+      return '<div><span class="sh-ln">' + (i + 1) + '</span>' + line + '</div>';
     }).join("");
   } else {
     text.split("\n").forEach(function (line, i) {
       var row = document.createElement("div");
-      row.className = "sh-line";
       var ln = document.createElement("span");
       ln.className = "sh-ln";
       ln.textContent = String(i + 1);
-      var lc = document.createElement("span");
-      lc.className = "sh-lc";
-      lc.textContent = line;
-      row.appendChild(ln);
-      row.appendChild(lc);
+      row.append(ln, line);
       pre.appendChild(row);
     });
   }

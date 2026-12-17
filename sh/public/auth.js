@@ -34,7 +34,7 @@ export function initAuth(loadFiles, onLogout) {
 
   function openAuth(nextMode) {
     authMode = nextMode;
-    authSubmit.textContent = nextMode === "register" ? "[register]" : "[login]";
+    authSubmit.textContent = nextMode === "register" ? "register" : "login";
     authStatus.textContent = "";
     authForm.hidden = false;
     authUser.focus();

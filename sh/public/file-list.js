@@ -40,25 +40,21 @@ export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
         parts.push("exp " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()));
       }
       var meta = document.createElement("span");
-      meta.className = "sh-meta";
       meta.textContent = " (" + parts.join(", ") + ")";
       li.appendChild(meta);
 
       li.appendChild(document.createTextNode(" "));
       var cbtn = document.createElement("button");
       cbtn.type = "button";
-      cbtn.className = "gb-btn";
-      cbtn.textContent = "[copy]";
+      cbtn.textContent = "copy";
       cbtn.addEventListener("click", function () { copyText(url, cbtn); });
       li.appendChild(cbtn);
 
       li.appendChild(document.createTextNode(" "));
       if (!f.oneshot && /^text\/|application\/(json|javascript|xml|toml)/i.test(f.mime || "")) {
-        li.appendChild(document.createTextNode(" "));
         var ebtn = document.createElement("button");
         ebtn.type = "button";
-        ebtn.className = "gb-btn";
-        ebtn.textContent = "[edit]";
+        ebtn.textContent = "edit";
         ebtn.addEventListener("click", function () {
           ebtn.disabled = true;
           fetch("/" + encodeURIComponent(f.id) + "?raw=1", { credentials: "same-origin" })
@@ -81,8 +77,7 @@ export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
       li.appendChild(document.createTextNode(" "));
       var pbtn = document.createElement("button");
       pbtn.type = "button";
-      pbtn.className = "gb-btn";
-      pbtn.textContent = "[pass]";
+      pbtn.textContent = "pass";
       pbtn.addEventListener("click", function () {
         var existing = li.querySelector(".sh-pass-edit");
         if (existing) {
@@ -91,18 +86,13 @@ export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
         }
         var wrap = document.createElement("div");
         wrap.className = "sh-pass-edit";
-        wrap.style.marginTop = "4px";
-        wrap.style.textIndent = "0";
         var inp = document.createElement("input");
         inp.type = "password";
-        inp.className = "sh-opt-input";
         inp.placeholder = f.protected ? "new or empty" : "set password";
         inp.setAttribute("aria-label", "new password");
         var sbtn = document.createElement("button");
         sbtn.type = "button";
-        sbtn.className = "gb-btn";
-        sbtn.textContent = "[save]";
-        sbtn.style.marginLeft = "6px";
+        sbtn.textContent = "save";
         var savePass = function () {
           sbtn.disabled = true;
           fetch("/api/files/" + encodeURIComponent(f.id), {
@@ -124,8 +114,7 @@ export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
           if (e.key === "Enter") { e.preventDefault(); savePass(); }
           if (e.key === "Escape") wrap.remove();
         });
-        wrap.appendChild(inp);
-        wrap.appendChild(sbtn);
+        wrap.append(inp, " ", sbtn);
         li.appendChild(wrap);
         inp.focus();
       });
@@ -134,8 +123,7 @@ export function initFileList({ statusEl, resultBox, resultLink, editPaste }) {
       li.appendChild(document.createTextNode(" "));
       var dbtn = document.createElement("button");
       dbtn.type = "button";
-      dbtn.className = "gb-btn";
-      dbtn.textContent = "[del]";
+      dbtn.textContent = "del";
       dbtn.addEventListener("click", function () {
         dbtn.disabled = true;
         fetch("/api/files/" + encodeURIComponent(f.id), {
