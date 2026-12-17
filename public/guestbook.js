@@ -63,7 +63,13 @@
       list.append(el("p", "no entries yet. be the first :3"));
       return;
     }
-    entries.slice().reverse().forEach(function (e) {
+    var target = list;
+    entries.slice().reverse().forEach(function (e, index) {
+      if (index === 10) {
+        target = document.createElement("details");
+        target.append(el("summary", "older messages"));
+        list.append(target);
+      }
       var entry = document.createElement("p");
       var author = el("b", e.name);
       if (e.url) {
@@ -73,7 +79,6 @@
         link.target = "_blank";
         author.replaceChildren(link);
       }
-      author.append(":");
       var date = new Date(e.created * 1000);
       var time = el("time", date.toLocaleDateString("ru-RU") + " " +
         date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
@@ -82,9 +87,9 @@
       meta.append(time);
       if (e.private) meta.append(" / private: only you and kurumi can see this");
       else if (e.pending) meta.append(" / waiting for a reply: only you can see this for now");
-      entry.append(author, " ", el("span", e.message), " ", meta);
+      entry.append(author, " | ", meta, document.createElement("br"), el("span", e.message));
       if (e.reply) entry.append(document.createElement("br"), el("span", "> " + e.reply));
-      list.append(entry);
+      target.append(entry);
     });
   }
 
