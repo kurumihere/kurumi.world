@@ -1,11 +1,22 @@
 use crate::auth::{ensure_sid, extract_sid, hash_password};
-use crate::storage::{AppState, PublicEntry, has_free_disk, is_valid_id, prune_expired, save_json};
+use crate::storage::{AppState, PublicEntry, is_valid_id, prune_expired, save_json};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use std::sync::Arc;
+
+pub(crate) async fn space(State(state): State<Arc<AppState>>) -> Response {
+    match state.available_space() {
+        Some(available) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({ "available": available })),
+        )
+            .into_response(),
+        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
 
 pub(crate) async fn list_files(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     prune_expired(&state);
@@ -45,9 +56,6 @@ pub(crate) async fn update_file_content(
     if !is_valid_id(&id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    if !has_free_disk(&state.upload_dir, body.content.len() as u64) {
-        return StatusCode::INSUFFICIENT_STORAGE.into_response();
-    }
     prune_expired(&state);
     let sid = extract_sid(&headers);
     let mut db = state.db.lock().unwrap();
@@ -60,6 +68,14 @@ pub(crate) async fn update_file_content(
     }
     if entry.oneshot || !entry.files.is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut permit =
+        match crate::limits::UploadPermit::acquire(&state, crate::limits::client_ip(&headers)) {
+            Ok(permit) => permit,
+            Err(status) => return status.into_response(),
+        };
+    if let Err(status) = permit.reserve(body.content.len() as u64) {
+        return status.into_response();
     }
     let previous = entry.clone();
     let dest = state.upload_dir.join(&entry.id);

@@ -38,13 +38,20 @@ async fn main() {
 
 fn router(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/", post(upload_root))
+        .route(
+            "/",
+            post(upload_root).layer(DefaultBodyLimit::max(upload::MAX_REQUEST)),
+        )
         .route("/api/me", get(get_me))
         .route("/api/register", post(register_user))
         .route("/api/login", post(login_user))
         .route("/api/logout", post(logout_user))
+        .route("/api/space", get(files::space))
         .route("/api/files", get(list_files))
-        .route("/api/upload", post(upload_api))
+        .route(
+            "/api/upload",
+            post(upload_api).layer(DefaultBodyLimit::max(upload::MAX_REQUEST)),
+        )
         .route(
             "/api/files/{id}",
             delete(delete_file)
@@ -53,7 +60,6 @@ fn router(state: Arc<AppState>) -> Router {
         )
         .route("/{id}", get(get_file).post(unlock_file))
         .route("/{id}/{name}", get(get_file_named).post(unlock_file_named))
-        .layer(DefaultBodyLimit::disable())
         .with_state(state)
 }
 

@@ -79,6 +79,7 @@ pub(crate) struct AppState {
     pub(crate) users_path: PathBuf,
     pub(crate) db: Mutex<Vec<Entry>>,
     pub(crate) users: Mutex<Vec<User>>,
+    pub(crate) upload_limits: Mutex<crate::limits::UploadLimits>,
     pub(crate) rate_limits: Mutex<HashMap<String, Vec<u64>>>,
 }
 
@@ -86,16 +87,19 @@ pub(crate) fn is_valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 16 && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-pub(crate) fn has_free_disk(path: &std::path::Path, extra_needed: u64) -> bool {
-    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
-        return true;
-    };
+pub(crate) fn disk_budget(path: &std::path::Path) -> Option<u64> {
+    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
-        return true;
+        return None;
     }
     let avail = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
-    avail >= MIN_FREE_DISK.saturating_add(extra_needed)
+    let capacity = (stat.f_blocks as u64).saturating_mul(stat.f_frsize as u64);
+    Some(usable_bytes(avail, capacity))
+}
+
+pub(crate) fn usable_bytes(available: u64, capacity: u64) -> u64 {
+    available.saturating_sub(MIN_FREE_DISK.max(capacity / 10))
 }
 
 pub(crate) fn now_ms() -> u64 {
@@ -196,6 +200,7 @@ impl AppState {
             users_path,
             db: Mutex::new(initial),
             users: Mutex::new(initial_users),
+            upload_limits: Mutex::default(),
             rate_limits: Mutex::new(HashMap::new()),
         };
 
