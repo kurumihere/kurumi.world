@@ -1,5 +1,3 @@
-#what, abbr[title] { text-decoration: underline; }
-#what { cursor: pointer; }
+abbr[title] { text-decoration: underline; }
 #gb-list { overflow-wrap: anywhere; }
 #gb-list span { white-space: pre-wrap; }
-.sinai { white-space: nowrap; }
