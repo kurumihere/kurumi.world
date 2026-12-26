@@ -57,6 +57,7 @@ jobs:
           fi
 
   deploy:
+    name: Deploy (${{ matrix.component }})
     needs: check-ci
     runs-on: ubuntu-24.04
     timeout-minutes: 30
