@@ -193,7 +193,8 @@ impl App {
     fn remove_admin_session(&self, token: &str) {
         let mut db = self.db.lock().unwrap();
         let initial_len = db.admin_sessions.len();
-        db.admin_sessions.retain(|s| !ct_eq(s.token.as_bytes(), token.as_bytes()));
+        db.admin_sessions
+            .retain(|s| !ct_eq(s.token.as_bytes(), token.as_bytes()));
         if db.admin_sessions.len() != initial_len
             && let Err(e) = self.save(&db)
         {
@@ -239,7 +240,9 @@ async fn list_public(State(app): State<Shared>, headers: HeaderMap) -> Response 
     let own = own_tokens(&headers);
     let is_own = |e: &Entry| {
         !e.token.is_empty()
-            && own.iter().any(|(id, tok)| *id == e.id && ct_eq(tok.as_bytes(), e.token.as_bytes()))
+            && own
+                .iter()
+                .any(|(id, tok)| *id == e.id && ct_eq(tok.as_bytes(), e.token.as_bytes()))
     };
     let db = app.db.lock().unwrap();
     let out: Vec<PublicEntry> = db
@@ -279,7 +282,11 @@ struct NewEntry {
     website: String,
 }
 
-async fn create(State(app): State<Shared>, headers: HeaderMap, Json(req): Json<NewEntry>) -> Response {
+async fn create(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<NewEntry>,
+) -> Response {
     let ip = headers
         .get("x-real-ip")
         .and_then(|v| v.to_str().ok())
@@ -314,7 +321,10 @@ async fn create(State(app): State<Shared>, headers: HeaderMap, Json(req): Json<N
     } else if url.starts_with("https://") || url.starts_with("http://") {
         Some(url)
     } else {
-        return err(StatusCode::BAD_REQUEST, "link must start with http:// or https://");
+        return err(
+            StatusCode::BAD_REQUEST,
+            "link must start with http:// or https://",
+        );
     };
 
     {
@@ -333,7 +343,10 @@ async fn create(State(app): State<Shared>, headers: HeaderMap, Json(req): Json<N
 
     let mut db = app.db.lock().unwrap();
     if db.entries.iter().filter(|e| !e.approved).count() >= PENDING_MAX {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "guestbook is full, try later");
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "guestbook is full, try later",
+        );
     }
     let token = match new_token() {
         Ok(t) => t,
@@ -362,7 +375,11 @@ async fn create(State(app): State<Shared>, headers: HeaderMap, Json(req): Json<N
         db.next_id -= 1;
         return err(StatusCode::INTERNAL_SERVER_ERROR, "could not save");
     }
-    (StatusCode::CREATED, Json(serde_json::json!({ "id": id, "token": token }))).into_response()
+    (
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "id": id, "token": token })),
+    )
+        .into_response()
 }
 
 const VIEW_COOLDOWN: Duration = Duration::from_secs(10);
@@ -378,7 +395,9 @@ async fn view(State(app): State<Shared>, headers: HeaderMap) -> Response {
     let count = {
         let mut last = app.last_view.lock().unwrap();
         let t = Instant::now();
-        let fresh = last.get(&ip).is_none_or(|p| t.duration_since(*p) >= VIEW_COOLDOWN);
+        let fresh = last
+            .get(&ip)
+            .is_none_or(|p| t.duration_since(*p) >= VIEW_COOLDOWN);
         if last.len() > 10_000 {
             last.retain(|_, p| t.duration_since(*p) < VIEW_COOLDOWN);
         }
@@ -421,7 +440,10 @@ async fn admin_action(
     match req.action.as_str() {
         "approve" => {
             if db.entries[pos].private {
-                return err(StatusCode::BAD_REQUEST, "private entries cannot be published");
+                return err(
+                    StatusCode::BAD_REQUEST,
+                    "private entries cannot be published",
+                );
             }
             db.entries[pos].approved = true;
         }
@@ -513,7 +535,11 @@ async fn require_admin(State(app): State<Shared>, req: Request, next: Next) -> R
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Basic "))
-        .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok())
+        .and_then(|b64| {
+            base64::engine::general_purpose::STANDARD
+                .decode(b64.trim())
+                .ok()
+        })
         .is_some_and(|creds| {
             let expected = format!("{ADMIN_USER}:{password}");
             ct_eq(&creds, expected.as_bytes())
@@ -539,7 +565,10 @@ async fn require_admin(State(app): State<Shared>, req: Request, next: Next) -> R
 
     (
         StatusCode::UNAUTHORIZED,
-        [(header::WWW_AUTHENTICATE, "Basic realm=\"guestbook admin\", charset=\"UTF-8\"")],
+        [(
+            header::WWW_AUTHENTICATE,
+            "Basic realm=\"guestbook admin\", charset=\"UTF-8\"",
+        )],
         "unauthorized",
     )
         .into_response()
@@ -573,7 +602,11 @@ async fn admin_login(
     let Some(password) = app.admin_password.as_deref() else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "admin is disabled");
     };
-    let user_ok = req.username.as_deref().map(|u| u == ADMIN_USER).unwrap_or(true);
+    let user_ok = req
+        .username
+        .as_deref()
+        .map(|u| u == ADMIN_USER)
+        .unwrap_or(true);
     if !user_ok || !ct_eq(req.password.as_bytes(), password.as_bytes()) {
         return err(StatusCode::UNAUTHORIZED, "invalid credentials");
     }
@@ -663,3 +696,6 @@ async fn main() {
     eprintln!("guestbook listening on {addr}");
     axum::serve(listener, router).await.unwrap();
 }
+
+#[cfg(test)]
+mod tests;
