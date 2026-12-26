@@ -14,29 +14,6 @@
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   function randomName() { return pick(adj) + " " + pick(noun); }
 
-  var placeholders = [
-    "meow meow maow purr",
-    "mrrp mrrrow nya~",
-    "мяу мяу мур мур",
-    "тут был даня",
-    "hiii kurumi :3",
-    "i use arch btw",
-    "its so renakover",
-    "nyaaa~ :3",
-    "how do i exit vim",
-    "segmentation fault (core dumped)",
-    "rewrite it in rust",
-    "sudo make me a sandwich"
-  ];
-  var curPh = -1;
-  function nextPlaceholder() {
-    var i;
-    do { i = Math.floor(Math.random() * placeholders.length); } while (i === curPh);
-    curPh = i;
-    form.elements.message.placeholder = placeholders[i];
-  }
-  nextPlaceholder();
-
   var saved = null;
   try { saved = localStorage.getItem("gb-name"); } catch (e) {}
   nameInput.value = saved || randomName();
@@ -156,7 +133,6 @@
       });
     }).then(function (j) {
       form.elements.message.value = "";
-      nextPlaceholder();
       status.textContent = priv
         ? "sent! only kurumi will see it"
         : "sent! others will see it once kurumi replies";
