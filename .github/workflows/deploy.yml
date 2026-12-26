@@ -77,11 +77,7 @@ jobs:
         if: matrix.component != 'site'
         env:
           COMPONENT: ${{ matrix.component }}
-        run: |
-          binary="$COMPONENT"
-          if [[ $COMPONENT == sh ]]; then binary=sh-server; fi
-          bash deploy/build-release.sh "$COMPONENT" > "$RUNNER_TEMP/release.tar"
-          tar -xOf "$RUNNER_TEMP/release.tar" "./$binary" > "$RUNNER_TEMP/binary"
+        run: bash deploy/build-release.sh "$COMPONENT" --binary > "$RUNNER_TEMP/binary"
       - name: Configure deployment SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
