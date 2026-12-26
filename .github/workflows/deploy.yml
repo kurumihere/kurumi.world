@@ -34,7 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for attempt in {1..6}; do
+          for _ in {1..6}; do
             run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
               --branch master --commit "$GITHUB_SHA" --event push --limit 1 \
               --json databaseId --jq '.[0].databaseId // empty')
@@ -69,7 +69,7 @@ jobs:
       name: production-${{ matrix.component }}
       url: ${{ matrix.component == 'sh' && 'https://sh.kurumi.world/' || matrix.component == 'guestbook' && 'https://kurumi.world/api/guestbook' || 'https://kurumi.world/' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.component != 'site'
         with:
           persist-credentials: false

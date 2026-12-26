@@ -76,7 +76,7 @@ fi
 
 health() {
   local url=$1 expected=$2 status
-  for attempt in {1..6}; do
+  for _ in {1..6}; do
     if status=$(curl -fsS --max-time 10 -o "$stage/response" -w '%{http_code}' "$url") &&
        [[ $status == 200 ]]; then
       if [[ $expected == guestbook ]]; then
