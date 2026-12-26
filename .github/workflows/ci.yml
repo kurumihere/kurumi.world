@@ -17,7 +17,7 @@ env:
 
 jobs:
   lint:
-    name: Check deployment scripts and workflows
+    name: Deployment Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -37,7 +37,7 @@ jobs:
           "$RUNNER_TEMP/actionlint"
 
   test:
-    name: Build and test (${{ matrix.crate }})
+    name: Tests (${{ matrix.crate }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -94,7 +94,7 @@ jobs:
           retention-days: 7
 
   release:
-    name: Release build (${{ matrix.crate }})
+    name: Release Build (${{ matrix.crate }})
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -136,7 +136,7 @@ jobs:
           overwrite: true
 
   browser:
-    name: Browser tests
+    name: Browser Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
