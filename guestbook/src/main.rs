@@ -655,6 +655,10 @@ async fn admin_page() -> Html<&'static str> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    eprintln!(
+        "Build revision {}",
+        option_env!("BUILD_REVISION").unwrap_or("local")
+    );
     let path = PathBuf::from(env::var("GB_DB").unwrap_or_else(|_| "guestbook.json".into()));
     let addr = env::var("GB_ADDR").unwrap_or_else(|_| "127.0.0.1:8737".into());
     let admin_password = env::var("GB_ADMIN_PASSWORD").ok().filter(|p| !p.is_empty());

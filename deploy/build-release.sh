@@ -13,15 +13,16 @@ trap 'rm -rf -- "$stage"' EXIT
 build() {
   local crate=$1 binary=$2
   printf 'Building %s on %s as %s\n' "$binary" "$(uname -n)" "$(id -un)" >&2
-  tar -cf - "$crate" | docker run --rm -i --platform linux/amd64 "$image" \
+  tar --exclude=target -cf - "$crate" | docker run --rm -i --platform linux/amd64 "$image" \
     sh -ec '
       mkdir /src
       tar -xf - -C /src
       cd "/src/$1"
       apt-get update -qq >&2
       apt-get install -y --no-install-recommends build-essential ca-certificates >&2
+      rustup toolchain install 1.101.0 --profile minimal --no-self-update >&2
       chown -R "$3:$4" /src
-      HOME=/src \
+      HOME=/src RUSTUP_TOOLCHAIN=1.101.0 \
         setpriv --reuid "$3" --regid "$4" --clear-groups cargo build --locked --release >&2
       cat "target/release/$2"
     ' _ "$crate" "$binary" "$(id -u)" "$(id -g)" > "$stage/$binary"

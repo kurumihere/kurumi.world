@@ -20,6 +20,10 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() {
+    eprintln!(
+        "Build revision {}",
+        option_env!("BUILD_REVISION").unwrap_or("local")
+    );
     let data_dir = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
     let state = Arc::new(AppState::open(&data_dir));
 
