@@ -46,7 +46,7 @@ def read_browser(folder):
         if case.find("failure") is not None or case.find("error") is not None
     ]
     skipped = sum(case.find("skipped") is not None for case in cases)
-    return len(cases) - len(errors) - skipped, len(errors), skipped, "n/a", errors
+    return len(cases) - len(errors) - skipped, len(errors), skipped, "-", errors
 
 
 SUITES = {
@@ -57,21 +57,30 @@ SUITES = {
 
 
 def render(root, jobs, artifacts):
-    print("## Test results")
     print(
         "| Suite | Status | Passed | Failed | Skipped | Lines covered | Time | Report |"
     )
     print("|---|---|---:|---:|---:|---:|---:|---|")
     issues = []
+    total = 0
+    reports_read = 0
+    available = set(SUITES.values()) & artifacts.keys()
     for job_name, artifact in SUITES.items():
         job = jobs.get(job_name, {})
         label = f"[{job_name}]({job['html_url']})" if job else job_name
         status = job.get("conclusion") or "unavailable"
         link = f"[Download]({artifacts[artifact]})" if artifact in artifacts else "n/a"
+        folder = root / artifact
+        if not folder.is_dir() and available == {artifact}:
+            folder = root
         try:
             passed, failed, skipped, coverage, names = (
                 read_browser if artifact == "browser-tests" else read_suite
-            )(root / artifact)
+            )(folder)
+            total += passed + failed + skipped
+            reports_read += 1
+            if failed and not names:
+                issues.append(f"{job_name}: {failed} tests failed")
             if not passed and not failed:
                 issues.append(f"{job_name}: no tests executed")
             for name in names:
@@ -82,9 +91,17 @@ def render(root, jobs, artifacts):
         for step in job.get("steps", []):
             if step["conclusion"] == "failure":
                 issues.append(f"{job_name}: {step['name']} failed")
+        if status == "failure" and not any(
+            step["conclusion"] == "failure" for step in job.get("steps", [])
+        ):
+            issues.append(f"{job_name}: job failed")
+        status = "✅ Passed" if status == "success" else status.capitalize()
         print(
             f"| {label} | {status} | {passed} | {failed} | {skipped} | {coverage} | {elapsed(job)} | {link} |"
         )
+    if reports_read:
+        label = "Total tests" if reports_read == len(SUITES) else "Tests in available reports"
+        print(f"\n**{label}** {total}")
     if issues:
         print("\n### Needs attention")
         for issue in issues[:30]:
